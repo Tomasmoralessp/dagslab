@@ -51,6 +51,7 @@ class Mission(Strict):
     guidance: Guidance
     minutes: int = Field(gt=0)
     workspace: Literal["lab", "project"] = "lab"
+    folder: str | None = None  # project folder shared by several missions (milestones)
     lesson: str | None = None  # topic for `dagslab learn`
     goal: str
     rules: list[str] = []

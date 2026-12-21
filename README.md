@@ -73,6 +73,7 @@ prove idempotency.
 | `dagslab learn [topic]` | lessons (`airflow-stack`, `taskflow`, `data-intervals`) |
 | `dagslab solution [id]` | the reference solution (asks first, marks the mission assisted) |
 | `dagslab doctor` | environment check |
+| `dagslab pack init/install/remove` | create a pack, install one from a folder or a git URL (private repos work), remove it |
 | `dagslab validate` | for authors: run every reference solution through its checks |
 
 Your work lives in `~/dagslab-work/`:
@@ -109,7 +110,10 @@ Planned (see [docs/DESIGN.md](docs/DESIGN.md)):
   (emulated), Kubernetes.
 - **`streaming`**: Kafka and ClickHouse.
 - **`open-apis`**: complete DAGs against public APIs.
-- **`personal`**: your own projects, by milestones.
+- **`personal`**: your own projects, by milestones, in a pack of your own (it can live in
+  a private repo: `dagslab pack install <git url>`). Free missions there are checked by
+  contract: SQL assertions on Postgres, ClickHouse or DuckDB, your own tests,
+  `dbt build`, recent successful runs.
 
 ## Develop
 

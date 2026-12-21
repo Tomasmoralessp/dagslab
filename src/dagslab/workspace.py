@@ -20,7 +20,7 @@ from .paths import work_dir
 def mission_dir(lm: LoadedMission) -> Path:
     if lm.mission.workspace == "lab":
         return work_dir() / "lab"
-    return work_dir() / "projects" / lm.id
+    return work_dir() / "projects" / (lm.mission.folder or lm.id)
 
 
 def prepare(lm: LoadedMission) -> tuple[Path, list[Path]]:

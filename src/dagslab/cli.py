@@ -388,7 +388,8 @@ def validate(mission: Optional[str] = typer.Option(None, "--mission", "-m"),
              keep: bool = typer.Option(False, "--keep", help="no parar el stack al acabar")) -> None:
     """(Autores) Pasa las soluciones de referencia por sus checks, en un stack temporal."""
     packs = _load()
-    targets = [lm for p in packs for lm in p.missions if mission in (None, lm.id, lm.global_id)]
+    targets = [lm for p in packs for lm in p.missions if mission in (None, lm.id, lm.global_id)
+               and lm.solution.is_dir()]  # free missions of personal packs have no solution
     if not targets:
         console.print(f"[red]no hay misiones que validar[/]")
         raise typer.Exit(1)
@@ -462,6 +463,96 @@ def pack_list() -> None:
     for p in _load():
         console.print(f"[bold]{p.name:<16}[/] {p.manifest.version:<8} "
                       f"{len(p.missions):>3} misiones  [dim]{p.root}[/]")
+
+
+PACK_TEMPLATE = """name: {name}
+version: 0.1.0
+description: Mi pack de misiones.
+authors: [yo]
+license: MIT
+tracks:
+  - {{id: {name}, title: "{name}"}}
+"""
+
+
+@pack_app.command("init")
+def pack_init(path: Path = typer.Argument(..., help="carpeta del pack nuevo"),
+              name: Optional[str] = typer.Option(None, help="nombre (por defecto, el de la carpeta)")) -> None:
+    """Crea un pack vacío: pack.yaml, missions/, solutions/, fixtures/."""
+    from .models import ID_RE
+    name = name or path.name
+    if not ID_RE.match(name):
+        console.print(f"[red]el nombre debe ser kebab-case: {name!r}[/]")
+        raise typer.Exit(1)
+    if (path / "pack.yaml").exists():
+        console.print(f"[red]{path} ya tiene un pack.yaml[/]")
+        raise typer.Exit(1)
+    for d in ("missions", "solutions", "fixtures"):
+        (path / d).mkdir(parents=True, exist_ok=True)
+    (path / "pack.yaml").write_text(PACK_TEMPLATE.format(name=name))
+    console.print(f"pack [bold]{name}[/] creado en {path}. Instálalo con "
+                  f"[bold]dagslab pack install {path}[/]")
+
+
+@pack_app.command("install")
+def pack_install(source: str = typer.Argument(..., help="carpeta o URL de git"),
+                 yes: bool = typer.Option(False, "--yes", "-y")) -> None:
+    """Instala un pack (copia) en ~/.local/share/dagslab/packs, enseñando antes lo que ejecuta."""
+    from .loader import LoadError, load_pack
+    from .paths import packs_dir
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(source).expanduser()
+        if not src.is_dir():
+            dest = Path(tmp) / "pack"
+            p = run(["git", "clone", "--depth", "1", source, str(dest)], timeout=300)
+            if not p.ok:
+                console.print(f"[red]no pude clonar {source}:[/] {p.err.strip()}")
+                raise typer.Exit(1)
+            src = dest
+        try:
+            pack = load_pack(src)
+        except LoadError as e:
+            console.print(f"[red]{e}[/]")
+            raise typer.Exit(1)
+        if pack.name == "core":
+            console.print("[red]un pack no puede llamarse core[/]")
+            raise typer.Exit(1)
+        console.print(f"Pack [bold]{pack.name}[/] {pack.manifest.version}: "
+                      f"{len(pack.missions)} misiones")
+        runs = sorted(f for f in src.rglob("*") if f.is_file() and ".git" not in f.parts
+                      and (f.suffix in (".sh", ".py") or f.name in ("Dockerfile", "docker-compose.yaml")))
+        cmds = [(lm.id, c.params.get("command")) for lm in pack.missions
+                for c in lm.mission.all_checks() if c.type == "command_ok"]
+        if runs or cmds:
+            console.print("Partes que se ejecutarán en tu máquina:")
+            for f in runs:
+                console.print(f"  [yellow]fichero[/]  {f.relative_to(src)}")
+            for mid, cmd in cmds:
+                console.print(f"  [yellow]comando[/]  {mid}: {cmd}")
+        for e in pack.errors:
+            console.print(f"  [yellow]aviso:[/] {e}")
+        if not yes and not typer.confirm("¿Instalar este pack?", default=False):
+            raise typer.Exit(1)
+        target = packs_dir() / pack.name
+        if target.exists():
+            shutil.rmtree(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src, target, ignore=shutil.ignore_patterns(".git"))
+    console.print(f"[green]instalado[/] {pack.name} en {target}")
+
+
+@pack_app.command("remove")
+def pack_remove(name: str, yes: bool = typer.Option(False, "--yes", "-y")) -> None:
+    """Desinstala un pack (tu trabajo en ~/dagslab-work no se toca)."""
+    from .paths import packs_dir
+    target = packs_dir() / name
+    if name == "core" or not (target / "pack.yaml").is_file():
+        console.print(f"[red]no hay un pack instalado llamado {name!r}[/]")
+        raise typer.Exit(1)
+    if not yes and not typer.confirm(f"¿Desinstalar {name}?", default=False):
+        raise typer.Exit(1)
+    shutil.rmtree(target)
+    console.print(f"desinstalado {name}")
 
 
 if __name__ == "__main__":

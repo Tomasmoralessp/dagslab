@@ -437,6 +437,81 @@ def backfill_done(ctx: Ctx, dag_id: str, start: str, end: str) -> Result:
     return not not_ok, "runs que no acabaron en success:\n" + "\n".join(not_ok)
 
 
+# -- contracts (free missions) -------------------------------------------------------
+
+_SQL_CLIENTS = {
+    "postgres": lambda user, db, q: ["psql", "-U", user, "-d", db, "-tAc", q],
+    "clickhouse": lambda user, db, q: ["clickhouse-client", "--user", user, "--database", db,
+                                       "--query", q],
+}
+
+
+@check("sql_assert", lambda query, **_: f"SQL: {query.strip().splitlines()[0][:100]}")
+def sql_assert(ctx: Ctx, service: str, query: str, expect: str = "t", engine: str = "postgres",
+               user: str = "postgres", db: str = "postgres", explain: str = "") -> Result:
+    """Run a query inside a database service of the learner's stack; its single value must
+    equal `expect` (psql prints booleans as t/f)."""
+    client = _SQL_CLIENTS.get(engine)
+    if client is None:
+        return False, f"motor SQL desconocido: {engine}"
+    p = ctx.compose.exec(*client(user, db, query), service=service, timeout=120)
+    if not p.ok:
+        return False, f"la consulta falla en {service}:\n{(p.err or p.out).strip()[-600:]}"
+    got = p.out.strip()
+    return got == expect, explain or f"la consulta devuelve {got!r}, se esperaba {expect!r}"
+
+
+@check("duckdb_assert", lambda query, **_: f"DuckDB: {query.strip().splitlines()[0][:100]}")
+def duckdb_assert(ctx: Ctx, query: str, database: str = ":memory:", expect: str = "True",
+                  explain: str = "") -> Result:
+    """Run a DuckDB query inside the Airflow image (paths as the container sees them)."""
+    code = ("import duckdb,sys; con=duckdb.connect(sys.argv[1], read_only=sys.argv[1]!=':memory:');"
+            "print(con.execute(sys.argv[2]).fetchone()[0])")
+    p = ctx.compose.exec("python", "-c", code, database, query, timeout=180)
+    if not p.ok:
+        return False, f"la consulta falla:\n{(p.err or p.out).strip()[-600:]}"
+    got = p.out.strip().splitlines()[-1] if p.out.strip() else ""
+    return got == expect, explain or f"la consulta devuelve {got!r}, se esperaba {expect!r}"
+
+
+@check("command_ok", lambda command, **_: f"`{command if isinstance(command, str) else ' '.join(command)}` acaba bien")
+def command_ok(ctx: Ctx, command: str | list[str], service: str | None = None,
+               timeout: int = 900) -> Result:
+    """Run a command in the project folder (host, through bash) or inside a service."""
+    if service:
+        args = ["bash", "-c", command] if isinstance(command, str) else command
+        p = ctx.compose.exec(*args, service=service, timeout=timeout)
+    else:
+        from ..runner import run
+        cmd = ["bash", "-c", command] if isinstance(command, str) else command
+        p = run(cmd, cwd=ctx.workdir, timeout=timeout)
+    return p.ok, (p.out + p.err).strip()[-1200:]
+
+
+@check("dag_recent_success", lambda dag_id, within_hours=26, **_:
+       f"{dag_id} tiene un run en success de las últimas {within_hours} h")
+def dag_recent_success(ctx: Ctx, dag_id: str, within_hours: int = 26) -> Result:
+    from datetime import datetime, timedelta, timezone
+    runs = ctx.compose.airflow_json("dags", "list-runs", dag_id)
+    limit = datetime.now(timezone.utc) - timedelta(hours=within_hours)
+    ok = [r for r in runs if r["state"] == "success" and r.get("end_date")
+          and datetime.fromisoformat(r["end_date"]) >= limit]
+    last = runs[0]["state"] if runs else "ninguno"
+    return bool(ok), f"ningún run en success en las últimas {within_hours} h (el último: {last})"
+
+
+@check("http_ok", lambda url, **_: f"{url} responde")
+def http_ok(ctx: Ctx, url: str, contains: str | None = None) -> Result:
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            body = r.read().decode(errors="replace")
+    except Exception as e:  # noqa: BLE001
+        return False, f"no responde: {e}"
+    if contains and contains not in body:
+        return False, f"responde, pero no contiene {contains!r}"
+    return True, ""
+
+
 # -- outputs -----------------------------------------------------------------------
 
 @check("glob_count", lambda pattern, at_least, **_: f"al menos {at_least} ficheros {pattern}")

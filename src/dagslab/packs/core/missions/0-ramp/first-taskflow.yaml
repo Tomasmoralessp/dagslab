@@ -1,0 +1,97 @@
+schema_version: 1
+id: first-taskflow
+title: Tu primer ETL con TaskFlow
+level: 1
+track: ramp
+guidance: guided
+minutes: 45
+workspace: lab
+lesson: taskflow
+goal: |
+  Escribe dags/first_taskflow.py: un DAG `first_taskflow` con tres tareas TaskFlow
+  (extract, transform y load) que lea data/input/orders.csv, sume los pedidos pagados
+  por cliente y escriba data/output/customer_totals.csv.
+rules:
+  - "Los datos pasan de una tarea a otra por los valores de retorno (XCom), no por
+    ficheros intermedios."
+  - "Solo cuentan los pedidos con status == paid."
+  - "Salida con cabecera customer,orders,total; total con 2 decimales; ordenada por total
+    descendente y, si empatan, por customer ascendente."
+  - Nada de lógica al importar el fichero, fuera de las tareas.
+steps:
+  - title: El DAG existe y se importa
+    explain: |
+      Usa `from airflow.sdk import dag, task`. El DAG no tiene schedule (schedule=None),
+      lleva un start_date fijo y el tag `dagslab`. Dentro de /opt/airflow los datos
+      están en /opt/airflow/data (es tu ./data montado).
+    checks:
+      - {type: dag_no_import_errors}
+      - {type: dag_exists, dag_id: first_taskflow}
+  - title: Tres tareas TaskFlow encadenadas
+    explain: |
+      Las dependencias salen solas al pasar el resultado de una tarea como argumento a la
+      siguiente: `load(transform(extract()))`. No hace falta `>>`.
+    checks:
+      - type: dag_structure
+        dag_id: first_taskflow
+        tasks: [extract, transform, load]
+        edges: [[extract, transform], [transform, load]]
+        taskflow: true
+        tags: [dagslab]
+  - title: La salida es correcta
+    explain: |
+      dagslab ejecuta `airflow dags test first_taskflow` y compara
+      data/output/customer_totals.csv con el resultado esperado.
+    checks:
+      - type: dag_output
+        title: customer_totals.csv es correcto con tus datos
+        dag_id: first_taskflow
+        dates: ["2026-12-15"]
+        clean: [data/output/customer_totals.csv]
+        expect: {data/output/customer_totals.csv: expected/customer_totals.csv}
+  - title: Aguanta otros datos
+    explain: |
+      dagslab cambia orders.csv por otro con empates, clientes nuevos y pedidos
+      reembolsados, y vuelve a comparar. Si falla aquí y no en el paso anterior, tu código
+      depende de algo concreto de tus datos.
+    checks:
+      - type: dag_output
+        title: correcto con datos ocultos
+        dag_id: first_taskflow
+        dates: ["2026-12-15"]
+        input: {variants/orders.csv: data/input/orders.csv}
+        clean: [data/output/customer_totals.csv]
+        expect: {data/output/customer_totals.csv: expected/customer_totals_variant.csv}
+hints:
+  - |
+    Piensa en cada tarea como una función pura: extract devuelve una lista de dicts,
+    transform recibe esa lista y devuelve otra, y load escribe y devuelve la ruta.
+  - |
+    Herramientas: el módulo csv (`csv.DictReader` y `csv.DictWriter` con
+    `lineterminator="\n"`), `collections.defaultdict`, `sorted(..., key=lambda r:
+    (-float(r["total"]), r["customer"]))` y `f"{total:.2f}"`.
+  - |
+    Esqueleto:
+      @dag(schedule=None, start_date=datetime(2026, 1, 1), catchup=False, tags=["dagslab"])
+      def first_taskflow():
+          @task
+          def extract() -> list[dict]: ...
+          @task
+          def transform(orders: list[dict]) -> list[dict]: ...
+          @task
+          def load(rows: list[dict]) -> str: ...
+          load(transform(extract()))
+      first_taskflow()
+reading:
+  - title: TaskFlow tutorial (3.4.1)
+    url: https://airflow.apache.org/docs/apache-airflow/3.4.1/tutorial/taskflow.html
+  - title: TaskFlow (core concepts)
+    url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/taskflow.html
+  - title: XComs
+    url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/xcoms.html
+expected: |
+  data/output/customer_totals.csv
+    customer,orders,total
+    gara,4,687.49
+    fabio,4,600.81
+    ...

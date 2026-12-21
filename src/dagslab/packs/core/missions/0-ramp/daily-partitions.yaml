@@ -1,0 +1,118 @@
+schema_version: 1
+id: daily-partitions
+title: Particiones diarias, idempotencia y backfill
+level: 1
+track: ramp
+guidance: guided
+minutes: 60
+workspace: lab
+lesson: data-intervals
+goal: |
+  Escribe dags/daily_orders.py: un DAG `daily_orders` diario que, en cada run, coja los
+  pedidos pagados de SU intervalo de datos desde data/input/daily_orders.csv y escriba la
+  partición data/output/daily/date=YYYY-MM-DD/orders.csv. Después rellena la primera
+  semana de diciembre con un backfill.
+rules:
+  - "La fecha de la partición es data_interval_start. Nunca datetime.now()."
+  - "Un pedido entra si data_interval_start <= created_at < data_interval_end (UTC)."
+  - "Salida con cabecera order_id,customer,amount, ordenada por order_id. Un día sin
+    pedidos escribe solo la cabecera."
+  - "Idempotente: repetir un run deja exactamente el mismo fichero. Escribe a un fichero
+    temporal y renómbralo, para que nadie lea medio fichero."
+  - "start_date 2026-12-01, catchup=False, al menos 2 retries por tarea."
+steps:
+  - title: Un DAG diario con intervalos de datos
+    explain: |
+      En Airflow 3.4, `schedule="@daily"` usa CronTriggerTimetable: el run no tiene
+      intervalo (data_interval_start == data_interval_end). Para trabajar por intervalos,
+      usa `CronDataIntervalTimetable("@daily", timezone="UTC")` (de
+      airflow.timetables.interval). El run que se dispara el día D procesa el día D-1.
+    checks:
+      - {type: dag_no_import_errors}
+      - type: dag_structure
+        dag_id: daily_orders
+        timetable: CronDataIntervalTimetable
+        catchup: false
+        taskflow: true
+        min_tasks: 2
+        retries_at_least: 2
+  - title: Cada run escribe su partición
+    explain: |
+      Recibe data_interval_start y data_interval_end como argumentos de tu tarea (Airflow
+      los inyecta por nombre). dagslab ejecuta los runs del 9, 10, 11 y 12 de diciembre;
+      cada uno tiene que escribir la partición del día anterior.
+    checks:
+      - type: dag_output
+        title: las particiones del 8 al 11 son correctas
+        dag_id: daily_orders
+        dates: ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"]
+        clean: ["data/output/daily/date=2026-12-08", "data/output/daily/date=2026-12-09",
+                "data/output/daily/date=2026-12-10", "data/output/daily/date=2026-12-11"]
+        expect:
+          data/output/daily/date=2026-12-08/orders.csv: expected/2026-12-08.csv
+          data/output/daily/date=2026-12-09/orders.csv: expected/2026-12-09.csv
+          data/output/daily/date=2026-12-10/orders.csv: expected/2026-12-10.csv
+          data/output/daily/date=2026-12-11/orders.csv: expected/2026-12-11.csv
+  - title: Idempotente y sin sorpresas en los bordes
+    explain: |
+      Ahora dagslab repite cada run dos veces con otros datos, que incluyen pedidos justo
+      a medianoche y pedidos pendientes. Si la segunda vez sale distinto (filas duplicadas,
+      ficheros a medias), no es idempotente.
+    checks:
+      - type: dag_output
+        title: repetir el run da el mismo resultado (datos ocultos)
+        dag_id: daily_orders
+        dates: ["2026-12-09"]
+        twice: true
+        input: {variants/daily_orders.csv: data/input/daily_orders.csv}
+        clean: ["data/output/daily/date=2026-12-08"]
+        expect:
+          data/output/daily/date=2026-12-08/orders.csv: expected/variant-2026-12-08.csv
+  - title: Backfill de la primera semana
+    explain: |
+      El dag-processor tarda unos segundos en registrar un DAG nuevo; si el backfill dice
+      "Could not find dag", espera o fuérzalo con `airflow dags reserialize`. Lánzalo tú,
+      dentro del stack:
+        docker compose exec airflow-scheduler airflow dags unpause daily_orders
+        docker compose exec airflow-scheduler airflow backfill create \
+          --dag-id daily_orders --from-date 2026-12-01 --to-date 2026-12-07
+      y sigue el progreso en la UI. Tienen que quedar las particiones del 1 al 7.
+    checks:
+      - {type: backfill_done, dag_id: daily_orders, start: "2026-12-01", end: "2026-12-07"}
+      - type: glob_count
+        pattern: "data/output/daily/date=2026-12-0[1-7]/orders.csv"
+        at_least: 7
+hints:
+  - |
+    Separa "qué datos" de "dónde escribo". Una tarea filtra por el intervalo y devuelve
+    las filas; otra escribe la partición con el nombre sacado de data_interval_start.
+  - |
+    Herramientas: `datetime.fromisoformat(s.replace("Z", "+00:00"))` para leer
+    created_at, `data_interval_start.strftime("%Y-%m-%d")` para la carpeta, `os.replace`
+    para el renombrado atómico y `default_args={"retries": 2}` en el @dag.
+  - |
+    Esqueleto:
+      @dag(schedule=CronDataIntervalTimetable("@daily", timezone="UTC"),
+           start_date=datetime(2026, 12, 1), catchup=False, default_args={"retries": 2})
+      def daily_orders():
+          @task
+          def extract(data_interval_start=None, data_interval_end=None) -> list[dict]: ...
+          @task
+          def write_partition(rows: list[dict], data_interval_start=None) -> str: ...
+          write_partition(extract())
+      daily_orders()
+reading:
+  - title: Timetables (3.4.1)
+    url: https://airflow.apache.org/docs/apache-airflow/3.4.1/authoring-and-scheduling/timetable.html
+  - title: Backfill (3.4.1)
+    url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/backfill.html
+  - title: Best practices (idempotencia y tareas)
+    url: https://airflow.apache.org/docs/apache-airflow/3.4.1/best-practices.html
+  - title: Templates reference (variables del contexto)
+    url: https://airflow.apache.org/docs/apache-airflow/3.4.1/templates-ref.html
+expected: |
+  data/output/daily/
+    date=2026-12-01/orders.csv
+    ...
+    date=2026-12-07/orders.csv
+  Cada fichero con cabecera order_id,customer,amount y los pedidos pagados de ese día.

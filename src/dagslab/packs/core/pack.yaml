@@ -1,0 +1,17 @@
+name: core
+version: 0.1.0
+description: Airflow 3.4 desde cero hasta componentes propios, tests y DAGs limpios.
+authors: [dagslab]
+license: MIT
+tracks:
+  - {id: ramp, title: "Rampa"}
+  - {id: taskflow, title: "TaskFlow"}
+  - {id: connectors, title: "Conectores y bases de datos"}
+  - {id: orchestration, title: "Orquestación"}
+  - {id: components, title: "Componentes propios"}
+  - {id: testing, title: "Testing"}
+  - {id: clean-dags, title: "DAGs limpios"}
+order:
+  - stack-from-scratch
+  - first-taskflow
+  - daily-partitions

@@ -1,0 +1,64 @@
+# TaskFlow: DAGs como funciones de Python
+
+## La idea
+
+Con TaskFlow, un DAG es una función decorada con `@dag` y cada tarea es una función
+decorada con `@task`. Al llamar a una tarea dentro del DAG **no se ejecuta**: se crea un
+nodo del grafo. Lo que devuelve es una referencia (`XComArg`) al resultado futuro.
+
+```python
+from datetime import datetime
+from airflow.sdk import dag, task
+
+@dag(schedule=None, start_date=datetime(2026, 1, 1), catchup=False, tags=["demo"])
+def demo():
+    @task
+    def numbers() -> list[int]:
+        return [1, 2, 3]
+
+    @task
+    def total(xs: list[int]) -> int:
+        return sum(xs)
+
+    total(numbers())   # numbers >> total, y el resultado viaja por XCom
+
+demo()                 # sin esta llamada no hay DAG
+```
+
+## Modelo mental
+
+```
+numbers() ──XCom──▶ total(xs)
+```
+
+- Pasar el resultado de una tarea como argumento a otra **crea la dependencia** y **mueve
+  el dato** por XCom. No hace falta `>>`.
+- XCom guarda valores pequeños y serializables (dicts, listas, strings, números) en la
+  base de datos. Para datos grandes se pasa una **ruta** o una **clave** (un fichero en
+  data/, un objeto en S3), no los datos.
+- El contexto del run (`data_interval_start`, `logical_date`, `ds`, `params`...) se pide
+  **por nombre** como argumento de la tarea: `def t(ds=None): ...`.
+
+## Dónde va el código
+
+- **Dentro de las tareas:** todo lo que lee datos, llama APIs o hace cálculos.
+- **Fuera (al importar el fichero):** solo la definición del DAG. El dag-processor importa
+  tus ficheros cada pocos segundos, y si al importar haces trabajo de verdad, lo repites
+  cientos de veces al día.
+
+## Errores típicos
+
+- Olvidar llamar a la función del DAG al final (`demo()`).
+- Devolver objetos no serializables (un DataFrame, un cursor, una conexión). Devuelve
+  dicts y listas, o guarda a fichero y devuelve la ruta.
+- Leer ficheros con rutas relativas: dentro del contenedor, tus datos están en
+  `/opt/airflow/data`.
+
+## Para probar rápido
+
+```bash
+docker compose exec airflow-scheduler airflow dags test demo
+```
+
+Ejecuta el DAG entero en un solo proceso, sin pasar por el scheduler, e imprime los logs.
+Es la forma más rápida de iterar.

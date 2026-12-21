@@ -1,0 +1,501 @@
+"""The check catalogue. Each check takes the context and its YAML parameters and returns
+(ok, detail). `detail` explains a failure in a way the learner can act on.
+
+Paths are relative to the mission's working directory (where the learner's
+docker-compose.yaml lives). Fixtures and expected outputs come from the pack:
+<pack>/fixtures/<mission-id>/...
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import re
+import shutil
+import time
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+import yaml
+
+from ..runner import Compose, DockerError
+
+INSPECTOR = Path(__file__).with_name("inspector.py")
+
+
+@dataclass
+class Ctx:
+    workdir: Path
+    fixtures: Path  # <pack>/fixtures/<mission-id>
+    compose: Compose
+    cache: dict[str, Any] = field(default_factory=dict)
+
+
+Result = tuple[bool, str]
+CHECKS: dict[str, Callable[..., Result]] = {}
+TITLES: dict[str, Callable[..., str]] = {}
+
+
+def check(name: str, title: Callable[..., str]):
+    def deco(fn):
+        CHECKS[name] = fn
+        TITLES[name] = title
+        return fn
+    return deco
+
+
+def _read(ctx: Ctx, path: str) -> str | None:
+    p = ctx.workdir / path
+    return p.read_text(errors="replace") if p.is_file() else None
+
+
+def _missing(path: str) -> Result:
+    return False, f"no existe {path}"
+
+
+# -- files ---------------------------------------------------------------------
+
+@check("file_exists", lambda path, **_: f"existe {path}")
+def file_exists(ctx: Ctx, path: str) -> Result:
+    return ((ctx.workdir / path).exists(), f"no existe {path}")
+
+
+@check("file_matches", lambda path, message=None, **_: message or f"{path} contiene lo pedido")
+def file_matches(ctx: Ctx, path: str, pattern: str, message: str | None = None,
+                 explain: str = "") -> Result:
+    text = _read(ctx, path)
+    if text is None:
+        return _missing(path)
+    ok = re.search(pattern, text, re.M) is not None
+    return ok, explain or f"{path} no contiene lo esperado (patrón: {pattern})"
+
+
+@check("file_not_matches", lambda path, message=None, **_: message or f"{path} no contiene lo prohibido")
+def file_not_matches(ctx: Ctx, path: str, pattern: str, message: str | None = None,
+                     explain: str = "") -> Result:
+    text = _read(ctx, path)
+    if text is None:
+        return _missing(path)
+    m = re.search(pattern, text, re.M)
+    if m is None:
+        return True, ""
+    line = text[: m.start()].count("\n") + 1
+    where = f"{path}:{line}: {text.splitlines()[line - 1].strip()}"
+    return False, f"{where}\n{explain}" if explain else where
+
+
+@check("yaml_valid", lambda path, **_: f"{path} es YAML válido")
+def yaml_valid(ctx: Ctx, path: str) -> Result:
+    text = _read(ctx, path)
+    if text is None:
+        return _missing(path)
+    try:
+        yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        return False, f"YAML inválido: {e}"
+    return True, ""
+
+
+def _env_file(ctx: Ctx, path: str) -> dict[str, str] | None:
+    text = _read(ctx, path)
+    if text is None:
+        return None
+    out = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip().strip("'\"")
+    return out
+
+
+@check("env_keys", lambda keys, path=".env", **_: f"{path} define {', '.join(keys)}")
+def env_keys(ctx: Ctx, keys: list[str], path: str = ".env") -> Result:
+    env = _env_file(ctx, path)
+    if env is None:
+        return _missing(path)
+    missing = [k for k in keys if not env.get(k)]
+    return not missing, f"faltan o están vacías en {path}: {', '.join(missing)}"
+
+
+@check("dockerfile_from", lambda image, path="Dockerfile", **_: f"{path} parte de {image}")
+def dockerfile_from(ctx: Ctx, image: str, path: str = "Dockerfile") -> Result:
+    text = _read(ctx, path)
+    if text is None:
+        return _missing(path)
+    froms = re.findall(r"^\s*FROM\s+(\S+)", text, re.M | re.I)
+    if not froms:
+        return False, f"{path} no tiene ninguna línea FROM"
+    return froms[0] == image, f"la imagen base es {froms[0]}, se esperaba {image}"
+
+
+@check("requirements_pinned", lambda path="requirements.txt", **_: f"{path} fija cada versión con ==")
+def requirements_pinned(ctx: Ctx, path: str = "requirements.txt") -> Result:
+    text = _read(ctx, path)
+    if text is None:
+        return _missing(path)
+    lines = [ln.split("#")[0].strip() for ln in text.splitlines()]
+    reqs = [ln for ln in lines if ln and not ln.startswith("-")]
+    if not reqs:
+        return False, f"{path} está vacío"
+    loose = [r for r in reqs if "==" not in r]
+    return not loose, f"sin versión fija: {', '.join(loose)}"
+
+
+# -- compose (static: resolved config) -----------------------------------------
+
+def _config(ctx: Ctx) -> dict:
+    return ctx.compose.config()
+
+
+def _services(ctx: Ctx, services: list[str] | None) -> dict[str, dict]:
+    all_services = _config(ctx).get("services", {})
+    if services is None:
+        return all_services
+    return {s: all_services[s] for s in services if s in all_services}
+
+
+@check("compose_valid", lambda **_: "docker compose config acepta tu compose")
+def compose_valid(ctx: Ctx) -> Result:
+    if not (ctx.workdir / "docker-compose.yaml").is_file() and \
+            not (ctx.workdir / "compose.yaml").is_file():
+        return _missing("docker-compose.yaml")
+    try:
+        _config(ctx)
+    except DockerError as e:
+        return False, str(e)
+    return True, ""
+
+
+@check("compose_services", lambda services, **_: f"servicios: {', '.join(services)}")
+def compose_services(ctx: Ctx, services: list[str]) -> Result:
+    have = set(_config(ctx).get("services", {}))
+    missing = [s for s in services if s not in have]
+    return not missing, (f"faltan servicios: {', '.join(missing)} "
+                         f"(tienes: {', '.join(sorted(have)) or 'ninguno'})")
+
+
+def _command(svc: dict) -> str:
+    cmd = svc.get("command")
+    return " ".join(cmd) if isinstance(cmd, list) else (cmd or "")
+
+
+@check("compose_commands", lambda commands, **_: "cada servicio arranca el componente correcto")
+def compose_commands(ctx: Ctx, commands: dict[str, str]) -> Result:
+    svcs = _services(ctx, None)
+    bad = []
+    for name, expected in commands.items():
+        got = _command(svcs.get(name, {}))
+        if expected not in got:
+            bad.append(f"{name}: command es {got!r}, debería incluir {expected!r}")
+    return not bad, "\n".join(bad)
+
+
+@check("compose_env", lambda key, value, **_: f"{key}={value} en los servicios de Airflow")
+def compose_env(ctx: Ctx, key: str, value: str, services: list[str]) -> Result:
+    bad = []
+    for name, svc in _services(ctx, services).items():
+        env = svc.get("environment") or {}
+        if str(env.get(key)) != str(value):
+            bad.append(f"{name}: {key}={env.get(key)!r}")
+    missing = [s for s in services if s not in _services(ctx, services)]
+    bad += [f"{s}: no existe" for s in missing]
+    return not bad, "\n".join(bad)
+
+
+@check("compose_env_set", lambda keys, **_: f"{', '.join(keys)} definidas en Airflow")
+def compose_env_set(ctx: Ctx, keys: list[str], services: list[str]) -> Result:
+    bad = []
+    for name, svc in _services(ctx, services).items():
+        env = svc.get("environment") or {}
+        for k in keys:
+            if not env.get(k):
+                bad.append(f"{name}: falta {k}")
+    return not bad, "\n".join(bad)
+
+
+@check("compose_volume", lambda target, **_: f"{target} montado como volumen")
+def compose_volume(ctx: Ctx, target: str, services: list[str]) -> Result:
+    bad = []
+    for name, svc in _services(ctx, services).items():
+        targets = [v.get("target") for v in svc.get("volumes", []) if isinstance(v, dict)]
+        if target not in targets:
+            bad.append(f"{name}: no monta nada en {target}")
+    return not bad, "\n".join(bad)
+
+
+@check("compose_port", lambda service, published, **_: f"{service} publica el puerto {published}")
+def compose_port(ctx: Ctx, service: str, published: int) -> Result:
+    svc = _services(ctx, None).get(service)
+    if svc is None:
+        return False, f"no existe el servicio {service}"
+    ports = [str(p.get("published")) for p in svc.get("ports", [])]
+    return str(published) in ports, f"{service} publica {ports or 'ningún puerto'}"
+
+
+@check("compose_build", lambda services, **_: "los servicios de Airflow usan tu imagen (build)")
+def compose_build(ctx: Ctx, services: list[str]) -> Result:
+    bad = [n for n, s in _services(ctx, services).items() if "build" not in s]
+    return not bad, f"sin build (usan una imagen ya hecha): {', '.join(bad)}"
+
+
+@check("compose_healthchecks", lambda services, **_: "cada servicio tiene healthcheck")
+def compose_healthchecks(ctx: Ctx, services: list[str]) -> Result:
+    bad = [n for n, s in _services(ctx, services).items() if not s.get("healthcheck")]
+    return not bad, f"sin healthcheck: {', '.join(bad)}"
+
+
+@check("compose_depends", lambda service, needs, condition, **_:
+       f"{service} espera a {needs} ({condition})")
+def compose_depends(ctx: Ctx, service: str, needs: str, condition: str) -> Result:
+    svc = _services(ctx, None).get(service)
+    if svc is None:
+        return False, f"no existe el servicio {service}"
+    dep = (svc.get("depends_on") or {}).get(needs)
+    got = dep.get("condition") if isinstance(dep, dict) else None
+    return got == condition, f"{service}.depends_on.{needs}.condition es {got!r}, se esperaba {condition!r}"
+
+
+# -- running stack ---------------------------------------------------------------
+
+@check("services_healthy", lambda services, **_: "servicios arriba y healthy")
+def services_healthy(ctx: Ctx, services: list[str]) -> Result:
+    try:
+        ps = {c.get("Service"): c for c in ctx.compose.ps()}
+    except DockerError as e:
+        return False, str(e)
+    if not ps:
+        return False, "no hay contenedores: ¿has hecho `docker compose up -d`?"
+    bad = []
+    for s in services:
+        c = ps.get(s)
+        if c is None:
+            bad.append(f"{s}: no está creado")
+        elif c.get("State") != "running":
+            bad.append(f"{s}: {c.get('State')} (mira `docker compose logs {s}`)")
+        elif c.get("Health") not in ("healthy", ""):
+            bad.append(f"{s}: {c.get('Health')}")
+    return not bad, "\n".join(bad)
+
+
+@check("service_completed", lambda service, **_: f"{service} terminó bien (exit 0)")
+def service_completed(ctx: Ctx, service: str) -> Result:
+    ps = {c.get("Service"): c for c in ctx.compose.ps()}
+    c = ps.get(service)
+    if c is None:
+        return False, f"{service} no está creado"
+    if c.get("State") != "exited":
+        return False, f"{service} está {c.get('State')}"
+    return c.get("ExitCode") == 0, f"{service} salió con código {c.get('ExitCode')}"
+
+
+@check("http_json", lambda url, **_: f"{url} responde")
+def http_json(ctx: Ctx, url: str, expect: dict[str, Any] | None = None) -> Result:
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            body = json.loads(r.read().decode())
+    except Exception as e:  # noqa: BLE001
+        return False, f"no responde: {e}"
+    bad = []
+    for dotted, want in (expect or {}).items():
+        cur: Any = body
+        for part in dotted.split("."):
+            cur = cur.get(part) if isinstance(cur, dict) else None
+        if cur != want:
+            bad.append(f"{dotted} = {cur!r}, se esperaba {want!r}")
+    return not bad, "\n".join(bad)
+
+
+@check("python_import", lambda module, **_: f"`import {module}` funciona dentro de tu imagen")
+def python_import(ctx: Ctx, module: str) -> Result:
+    p = ctx.compose.exec("python", "-c", f"import {module}")
+    return p.ok, (p.err or p.out).strip()[-400:]
+
+
+# -- DAGs ---------------------------------------------------------------------------
+
+def inspect(ctx: Ctx) -> dict:
+    if "inspect" not in ctx.cache:
+        p = ctx.compose.exec("python", "-", stdin=INSPECTOR.read_text(), timeout=180)
+        m = re.search(r"<<<DAGSLAB_JSON\n(.*)\nDAGSLAB_JSON>>>", p.out, re.S)
+        if not m:
+            raise DockerError("no pude inspeccionar los DAGs dentro del contenedor:\n"
+                              + (p.err or p.out).strip()[-800:])
+        ctx.cache["inspect"] = json.loads(m.group(1))
+    return ctx.cache["inspect"]
+
+
+@check("dag_no_import_errors", lambda **_: "ningún DAG tiene errores al importarse")
+def dag_no_import_errors(ctx: Ctx) -> Result:
+    errs = inspect(ctx)["import_errors"]
+    if not errs:
+        return True, ""
+    return False, "\n\n".join(f"{f}:\n{e.strip()[-600:]}" for f, e in errs.items())
+
+
+def _dag(ctx: Ctx, dag_id: str) -> dict | None:
+    return inspect(ctx)["dags"].get(dag_id)
+
+
+@check("dag_exists", lambda dag_id, **_: f"existe el DAG {dag_id}")
+def dag_exists(ctx: Ctx, dag_id: str) -> Result:
+    dags = inspect(ctx)["dags"]
+    return dag_id in dags, f"no encuentro {dag_id}; DAGs cargados: {', '.join(dags) or 'ninguno'}"
+
+
+@check("dag_structure", lambda dag_id, **_: f"{dag_id} tiene la forma pedida")
+def dag_structure(ctx: Ctx, dag_id: str, tasks: list[str] | None = None,
+                  edges: list[list[str]] | None = None, taskflow: bool | None = None,
+                  timetable: str | None = None, catchup: bool | None = None,
+                  tags: list[str] | None = None, min_tasks: int | None = None,
+                  retries_at_least: int | None = None) -> Result:
+    d = _dag(ctx, dag_id)
+    if d is None:
+        return False, f"no existe el DAG {dag_id}"
+    bad = []
+    have = d["tasks"]
+    if tasks is not None and sorted(tasks) != sorted(have):
+        bad.append(f"tareas: {sorted(have)}, se esperaban {sorted(tasks)}")
+    if min_tasks is not None and len(have) < min_tasks:
+        bad.append(f"tiene {len(have)} tareas, se esperaban al menos {min_tasks}")
+    for a, b in edges or []:
+        if b not in have.get(a, {}).get("downstream", []):
+            bad.append(f"falta la dependencia {a} >> {b}")
+    if taskflow:
+        plain = [t for t, info in have.items() if not info["taskflow"]]
+        if plain:
+            bad.append(f"no son TaskFlow (@task): {', '.join(plain)}")
+    if timetable is not None and d["timetable"] != timetable:
+        bad.append(f"timetable {d['timetable']}, se esperaba {timetable}")
+    if catchup is not None and d["catchup"] != catchup:
+        bad.append(f"catchup={d['catchup']}, se esperaba {catchup}")
+    for t in tags or []:
+        if t not in d["tags"]:
+            bad.append(f"falta el tag {t!r}")
+    if retries_at_least is not None:
+        low = [t for t, i in have.items() if (i["retries"] or 0) < retries_at_least]
+        if low:
+            bad.append(f"con menos de {retries_at_least} retries: {', '.join(low)}")
+    return not bad, "\n".join(bad)
+
+
+_FINISHED = re.compile(r"DagRun Finished: .*?\bstate=(\w+)")
+
+
+def dag_test(ctx: Ctx, dag_id: str, date: str) -> tuple[str, str]:
+    """Run `airflow dags test` inside the stack; returns (state, tail of output)."""
+    p = ctx.compose.airflow("dags", "test", dag_id, date, timeout=600)
+    text = p.out + p.err
+    m = _FINISHED.search(text)
+    state = m.group(1) if m else ("failed" if not p.ok else "unknown")
+    errors = [ln for ln in text.splitlines() if "Error" in ln or "Traceback" in ln]
+    tail = "\n".join(errors[-8:]) or text.strip()[-800:]
+    return state, tail
+
+
+@check("dag_test", lambda dag_id, date, **_: f"`airflow dags test {dag_id} {date}` acaba en success")
+def dag_test_check(ctx: Ctx, dag_id: str, date: str) -> Result:
+    state, tail = dag_test(ctx, dag_id, date)
+    return state == "success", f"el run acabó en {state}:\n{tail}"
+
+
+@check("dag_scheduled_run", lambda dag_id, **_: f"el scheduler ejecuta {dag_id} hasta success")
+def dag_scheduled_run(ctx: Ctx, dag_id: str, timeout: int = 240) -> Result:
+    try:
+        ctx.compose.airflow("dags", "reserialize", timeout=300)  # don't wait for the dag-processor
+        ctx.compose.airflow("dags", "unpause", dag_id, timeout=120)
+        trig = ctx.compose.airflow_json("dags", "trigger", dag_id)
+        run_id = trig[0]["dag_run_id"] if isinstance(trig, list) else trig["dag_run_id"]
+    except (DockerError, KeyError, IndexError) as e:
+        return False, f"no pude lanzar el DAG: {e}"
+    deadline = time.time() + timeout
+    state = "queued"
+    while time.time() < deadline:
+        runs = ctx.compose.airflow_json("dags", "list-runs", dag_id)
+        state = next((r["state"] for r in runs if r["run_id"] == run_id), "queued")
+        if state in ("success", "failed"):
+            break
+        time.sleep(3)
+    return state == "success", (f"el run {run_id} quedó en {state}. Mira la UI "
+                                f"(http://localhost:8080) o los logs del scheduler")
+
+
+@check("backfill_done", lambda dag_id, start, end, **_: f"backfill de {dag_id} del {start} al {end} en success")
+def backfill_done(ctx: Ctx, dag_id: str, start: str, end: str) -> Result:
+    runs = ctx.compose.airflow_json("dags", "list-runs", dag_id)
+    back = [r for r in runs if r["run_id"].startswith("backfill__")]
+    if not back:
+        return False, (f"no hay runs de backfill de {dag_id}; lánzalo con "
+                       f"`airflow backfill create` dentro del stack")
+    in_range = [r for r in back if start <= r["run_after"][:10] <= end
+                or start <= (r.get("logical_date") or "")[:10] <= end]
+    not_ok = [f"{r['run_id']}: {r['state']}" for r in in_range if r["state"] != "success"]
+    if not in_range:
+        return False, f"hay backfills, pero ninguno entre {start} y {end}"
+    return not not_ok, "runs que no acabaron en success:\n" + "\n".join(not_ok)
+
+
+# -- outputs -----------------------------------------------------------------------
+
+@check("glob_count", lambda pattern, at_least, **_: f"al menos {at_least} ficheros {pattern}")
+def glob_count(ctx: Ctx, pattern: str, at_least: int) -> Result:
+    found = sorted(ctx.workdir.glob(pattern))
+    return len(found) >= at_least, f"hay {len(found)} ficheros {pattern}, se esperaban {at_least}"
+
+
+def _norm(text: str) -> list[str]:
+    return [ln.rstrip() for ln in text.replace("\r\n", "\n").strip().splitlines()]
+
+
+def _compare(got_path: Path, want_path: Path, label: str) -> str | None:
+    if not got_path.is_file():
+        return f"no existe {label}"
+    got, want = _norm(got_path.read_text()), _norm(want_path.read_text())
+    if got == want:
+        return None
+    diff = difflib.unified_diff(want, got, "esperado", "tu salida", lineterm="", n=1)
+    return f"{label} no coincide:\n" + "\n".join(list(diff)[:20])
+
+
+@check("dag_output", lambda dag_id, **_: f"{dag_id} produce la salida esperada")
+def dag_output(ctx: Ctx, dag_id: str, dates: list[str], expect: dict[str, str],
+               input: dict[str, str] | None = None, clean: list[str] | None = None,
+               twice: bool = False) -> Result:
+    """Run a scenario: place inputs, clean outputs, run the DAG on each date (twice if
+    asked, to prove idempotency), compare outputs with fixtures, restore inputs."""
+    backups: list[tuple[Path, Path | None]] = []
+    try:
+        for src, dst in (input or {}).items():
+            target = ctx.workdir / dst
+            target.parent.mkdir(parents=True, exist_ok=True)
+            bak = None
+            if target.exists():
+                bak = target.with_name(target.name + ".dagslab-bak")
+                shutil.copy2(target, bak)
+            backups.append((target, bak))
+            shutil.copy2(ctx.fixtures / src, target)
+        for pattern in clean or []:
+            for p in ctx.workdir.glob(pattern):
+                shutil.rmtree(p) if p.is_dir() else p.unlink()
+        for run in range(2 if twice else 1):
+            for date in dates:
+                state, tail = dag_test(ctx, dag_id, date)
+                if state != "success":
+                    return False, f"el run de {date} acabó en {state}:\n{tail}"
+            for got, want in expect.items():
+                problem = _compare(ctx.workdir / got, ctx.fixtures / want, got)
+                if problem:
+                    prefix = "tras repetir los mismos runs (¿no es idempotente?), " if run else ""
+                    return False, prefix + problem
+        return True, ""
+    finally:
+        for target, bak in backups:
+            if bak is not None:
+                shutil.move(bak, target)
+            elif target.exists():
+                target.unlink()
+        for pattern in clean or []:
+            for p in ctx.workdir.glob(pattern):
+                shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)

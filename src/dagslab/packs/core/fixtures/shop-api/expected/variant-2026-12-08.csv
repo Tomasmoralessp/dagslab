@@ -1,0 +1,9 @@
+id,customer,amount,status,updated_at
+A0021,carla,95.96,pending,2026-12-08T00:49:18Z
+A0032,bruno,51.36,paid,2026-12-08T05:02:21Z
+A0006,bruno,88.22,paid,2026-12-08T05:32:37Z
+A0023,gara,215.48,paid,2026-12-08T07:28:29Z
+A0015,elena,107.62,pending,2026-12-08T10:19:47Z
+A0016,dario,154.28,pending,2026-12-08T20:23:20Z
+A0001,carla,166.08,paid,2026-12-08T21:06:51Z
+A0003,carla,162.64,refunded,2026-12-08T22:16:29Z

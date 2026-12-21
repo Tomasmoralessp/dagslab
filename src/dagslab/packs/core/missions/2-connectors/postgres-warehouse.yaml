@@ -1,0 +1,148 @@
+schema_version: 1
+id: postgres-warehouse
+title: 'Un warehouse Postgres: conexión, hook y SQL'
+level: 2
+track: connectors
+guidance: semi
+minutes: 120
+workspace: lab
+lesson: connections
+goal: |
+  Añade a tu stack una base de datos para datos (no la de Airflow) y escribe el DAG
+  `orders_to_pg`, que carga data/input/orders.csv en ella y reconstruye un mart de
+  clientes con SQL.
+rules:
+- 'Servicio `warehouse` en tu compose: postgres:16, usuario y base `warehouse`, contraseña WAREHOUSE_PASSWORD
+  desde .env, volumen propio, healthcheck. Publica el 5433 para mirarlo desde tu máquina.'
+- La conexión se llama `warehouse` y se define con AIRFLOW_CONN_WAREHOUSE en .env. Ni el compose
+  ni el DAG llevan contraseñas.
+- 'create_tables (SQLExecuteQueryOperator) ejecuta dags/sql/schema.sql: staging.orders(order_id
+  PK, customer, amount numeric(10,2), status, created_at timestamptz) y mart.customer_totals(customer
+  PK, orders, total numeric(12,2)).'
+- 'load_orders (@task con PostgresHook): el fichero es una foto completa; deja staging.orders
+  igual que el fichero, en una sola transacción.'
+- 'build_mart (SQLExecuteQueryOperator) ejecuta dags/sql/customer_totals.sql: pedidos pagados
+  por cliente. Ejecutar el DAG dos veces deja lo mismo.'
+criteria:
+- type: compose_valid
+- type: compose_services
+  services:
+  - postgres
+  - warehouse
+  - airflow-init
+  - airflow-apiserver
+  - airflow-scheduler
+  - airflow-dag-processor
+  - airflow-triggerer
+- type: compose_healthchecks
+  services:
+  - warehouse
+- type: env_keys
+  keys:
+  - WAREHOUSE_PASSWORD
+  - AIRFLOW_CONN_WAREHOUSE
+- type: file_not_matches
+  path: docker-compose.yaml
+  pattern: (?im)^\s*-?\s*[A-Z0-9_]*(PASSWORD|SECRET|FERNET_KEY|TOKEN)[A-Z0-9_]*\s*[:=]\s*[\"']?(?!\$)[^\s\"'#]
+  message: docker-compose.yaml no tiene secretos escritos a mano
+  explain: Los secretos van en .env (fuera de git) o en una conexión de Airflow.
+- type: file_not_matches
+  path: docker-compose.yaml
+  pattern: ://[^:/\s]+:(?!\$\{)[^@\s]+@
+  message: docker-compose.yaml no tiene secretos escritos a mano
+  explain: Los secretos van en .env (fuera de git) o en una conexión de Airflow.
+- type: file_not_matches
+  path: dags/orders_to_pg.py
+  pattern: (?im)^\s*-?\s*[A-Z0-9_]*(PASSWORD|SECRET|FERNET_KEY|TOKEN)[A-Z0-9_]*\s*[:=]\s*[\"']?(?!\$)[^\s\"'#]
+  message: dags/orders_to_pg.py no tiene secretos escritos a mano
+  explain: Los secretos van en .env (fuera de git) o en una conexión de Airflow.
+- type: file_not_matches
+  path: dags/orders_to_pg.py
+  pattern: ://[^:/\s]+:(?!\$\{)[^@\s]+@
+  message: dags/orders_to_pg.py no tiene secretos escritos a mano
+  explain: Los secretos van en .env (fuera de git) o en una conexión de Airflow.
+- type: services_healthy
+  services:
+  - warehouse
+  - airflow-scheduler
+- type: dag_no_import_errors
+- type: dag_structure
+  dag_id: orders_to_pg
+  title: 'orders_to_pg: SQL con operador, carga con hook'
+  tasks:
+  - create_tables
+  - load_orders
+  - build_mart
+  edges:
+  - - create_tables
+    - load_orders
+  - - load_orders
+    - build_mart
+  bases:
+    create_tables: SQLExecuteQueryOperator
+    build_mart: SQLExecuteQueryOperator
+    load_orders: _PythonDecoratedOperator
+- type: dag_test
+  dag_id: orders_to_pg
+  date: '2026-12-15'
+- type: sql_assert
+  service: warehouse
+  user: warehouse
+  db: warehouse
+  query: select count(*) from staging.orders
+  expect: '40'
+  title: staging.orders tiene todas las filas del fichero
+- type: sql_assert
+  service: warehouse
+  user: warehouse
+  db: warehouse
+  query: select string_agg(customer||','||orders||','||to_char(total,'FM999990.00'), ';' order
+    by total desc, customer) from mart.customer_totals
+  expect: gara,4,687.49;fabio,4,600.81;dario,3,405.18;ana,2,327.84;carla,3,257.58;bruno,2,189.59;elena,3,135.01;hector,1,88.27
+  title: mart.customer_totals es correcto
+  explain: el mart no coincide (pedidos pagados por cliente, total con 2 decimales)
+- type: dag_test
+  dag_id: orders_to_pg
+  date: '2026-12-15'
+  title: se puede repetir el run
+- type: sql_assert
+  service: warehouse
+  user: warehouse
+  db: warehouse
+  query: select count(*) from staging.orders
+  expect: '40'
+  title: tras repetir, ni una fila de más
+  explain: 'tras repetir el run hay filas de más: la carga no es idempotente'
+- type: dag_output
+  dag_id: orders_to_pg
+  dates:
+  - '2026-12-15'
+  title: carga otra foto distinta del fichero
+  input:
+    variants/orders.csv: data/input/orders.csv
+- type: sql_assert
+  service: warehouse
+  user: warehouse
+  db: warehouse
+  query: select string_agg(customer||','||orders||','||to_char(total,'FM999990.00'), ';' order
+    by total desc, customer) from mart.customer_totals
+  expect: hector,3,500.74;ana,3,345.63;gara,2,270.99;fabio,2,221.16;bruno,2,200.97;carla,2,185.91;elena,1,83.43;dario,1,69.96;yago,1,10.00;zoe,1,10.00
+  title: con la otra foto, el mart también es correcto
+  explain: 'con otro fichero el mart no cuadra: ¿quedan filas de la carga anterior en staging?'
+hints:
+- AIRFLOW_CONN_WAREHOUSE=postgresql://warehouse:<password>@warehouse:5432/warehouse. Dentro de
+  la red de compose el host es el nombre del servicio y el puerto es el 5432, no el publicado.
+- Con template_searchpath="/opt/airflow/dags/sql" en el @dag, sql="schema.sql" lee el fichero
+  (los .sql se renderizan como plantillas).
+- 'PostgresHook(postgres_conn_id="warehouse").get_conn() da una conexión psycopg2: `with conn,
+  conn.cursor() as cur:` hace commit al salir o rollback si algo falla. delete + insert dentro
+  de esa transacción es una carga atómica.'
+reading:
+- title: Managing connections
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/howto/connection.html
+- title: Postgres provider
+  url: https://airflow.apache.org/docs/apache-airflow-providers-postgres/stable/index.html
+- title: SQLExecuteQueryOperator
+  url: https://airflow.apache.org/docs/apache-airflow-providers-common-sql/stable/operators.html
+expected: |
+  psql -h localhost -p 5433 -U warehouse -c 'select * from mart.customer_totals'

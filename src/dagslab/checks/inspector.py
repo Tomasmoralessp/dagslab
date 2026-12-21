@@ -12,7 +12,10 @@ START, END = "<<<DAGSLAB_JSON", "DAGSLAB_JSON>>>"
 
 
 def main() -> None:
-    from airflow.models.dagbag import DagBag
+    try:
+        from airflow.dag_processing.dagbag import DagBag
+    except ImportError:  # older layout
+        from airflow.models.dagbag import DagBag
 
     folder = sys.argv[1] if len(sys.argv) > 1 else "/opt/airflow/dags"
     bag = DagBag(folder)
@@ -30,6 +33,9 @@ def main() -> None:
                 "downstream": sorted(t.downstream_task_ids),
                 "upstream": sorted(t.upstream_task_ids),
                 "retries": getattr(t, "retries", None),
+                "mro": [c.__name__ for c in cls.__mro__],
+                "mapped": bool(getattr(t, "is_mapped", False)),
+                "outlets": sorted(str(getattr(o, "uri", o)) for o in (getattr(t, "outlets", None) or [])),
             }
         out["dags"][dag_id] = {
             "fileloc": dag.fileloc,

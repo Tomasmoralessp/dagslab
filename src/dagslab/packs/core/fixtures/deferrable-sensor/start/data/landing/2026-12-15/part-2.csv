@@ -1,0 +1,6 @@
+event_id,kind,qty
+E2002,click,4
+E2004,click,6
+E2000,click,9
+E2001,buy,4
+E2003,view,5

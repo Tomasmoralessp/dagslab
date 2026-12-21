@@ -408,21 +408,36 @@ def validate(mission: Optional[str] = typer.Option(None, "--mission", "-m"),
                 first = find(packs, "core/stack-from-scratch")
                 if first and not (workdir / "docker-compose.yaml").exists():
                     _copy_solution(first.solution, workdir)
+            for dep in lm.mission.builds_on:
+                d = find(packs, f"{lm.pack.name}/{dep}")
+                if d is None:
+                    continue
+                if (d.fixtures / "start").is_dir():
+                    _copy_solution(d.fixtures / "start", workdir)
+                _copy_solution(d.solution, workdir)
             start = lm.fixtures / "start"
             if start.is_dir():
                 _copy_solution(start, workdir)
             _copy_solution(lm.solution, workdir)
             for d in ("dags", "logs", "plugins", "data"):
                 (workdir / d).mkdir(exist_ok=True)
-            if not (workdir / ".env").exists() and (workdir / "env.example").exists():
-                shutil.copy2(workdir / "env.example", workdir / ".env")
+            example = workdir / "env.example"
+            if example.exists():  # add keys that later missions introduce
+                env = workdir / ".env"
+                have = env.read_text() if env.exists() else ""
+                keys = {ln.split("=", 1)[0] for ln in have.splitlines() if "=" in ln}
+                extra = [ln for ln in example.read_text().splitlines()
+                         if "=" in ln and ln.split("=", 1)[0] not in keys]
+                if extra:
+                    env.write_text(have + ("" if not have or have.endswith("\n") else "\n")
+                                   + "\n".join(extra) + "\n")
             console.print(Rule(f"{lm.global_id}", style=BLUE))
-            if lab_up != workdir:
+            if True:  # every mission may add services; up is a no-op when nothing changed
                 with console.status("docker compose up --build --wait ..."):
                     p = run(["docker", "compose", "up", "-d", "--build", "--wait",
                              "--wait-timeout", "300"], cwd=workdir, timeout=900)
                 if not p.ok:
-                    console.print(f"{FAIL} el stack no arranca:\n{(p.err or p.out)[-1500:]}")
+                    console.print(f"{FAIL} el stack no arranca:\n{(p.err + p.out).strip()[-1500:]}")
                     failures += 1
                     continue
                 lab_up = workdir

@@ -12,6 +12,7 @@ import difflib
 import json
 import re
 import shutil
+import threading
 import time
 import urllib.request
 from dataclasses import dataclass, field
@@ -350,7 +351,9 @@ def dag_structure(ctx: Ctx, dag_id: str, tasks: list[str] | None = None,
                   edges: list[list[str]] | None = None, taskflow: bool | None = None,
                   timetable: str | None = None, catchup: bool | None = None,
                   tags: list[str] | None = None, min_tasks: int | None = None,
-                  retries_at_least: int | None = None) -> Result:
+                  retries_at_least: int | None = None, bases: dict[str, str] | None = None,
+                  mapped: list[str] | None = None, trigger_rules: dict[str, str] | None = None,
+                  outlets: dict[str, list[str]] | None = None) -> Result:
     d = _dag(ctx, dag_id)
     if d is None:
         return False, f"no existe el DAG {dag_id}"
@@ -378,6 +381,23 @@ def dag_structure(ctx: Ctx, dag_id: str, tasks: list[str] | None = None,
         low = [t for t, i in have.items() if (i["retries"] or 0) < retries_at_least]
         if low:
             bad.append(f"con menos de {retries_at_least} retries: {', '.join(low)}")
+    for t, base in (bases or {}).items():
+        if t not in have:
+            bad.append(f"falta la tarea {t}")
+        elif base not in have[t]["mro"]:
+            bad.append(f"{t} es {have[t]['class']}, se esperaba un {base}")
+    for t in mapped or []:
+        if t in have and not have[t]["mapped"]:
+            bad.append(f"{t} no es una tarea mapeada (.expand)")
+        elif t not in have:
+            bad.append(f"falta la tarea mapeada {t}")
+    for t, rule in (trigger_rules or {}).items():
+        if t in have and have[t]["trigger_rule"] != rule:
+            bad.append(f"{t} tiene trigger_rule {have[t]['trigger_rule']}, se esperaba {rule}")
+    for t, uris in (outlets or {}).items():
+        got = have.get(t, {}).get("outlets", [])
+        if sorted(uris) != got:
+            bad.append(f"{t} publica {got or 'nada'}, se esperaba {sorted(uris)}")
     return not bad, "\n".join(bad)
 
 
@@ -388,6 +408,7 @@ def dag_test(ctx: Ctx, dag_id: str, date: str) -> tuple[str, str]:
     """Run `airflow dags test` inside the stack; returns (state, tail of output)."""
     p = ctx.compose.airflow("dags", "test", dag_id, date, timeout=600)
     text = p.out + p.err
+    ctx.cache["last_dag_test_log"] = text
     m = _FINISHED.search(text)
     state = m.group(1) if m else ("failed" if not p.ok else "unknown")
     errors = [ln for ln in text.splitlines() if "Error" in ln or "Traceback" in ln]
@@ -402,10 +423,12 @@ def dag_test_check(ctx: Ctx, dag_id: str, date: str) -> Result:
 
 
 @check("dag_scheduled_run", lambda dag_id, **_: f"el scheduler ejecuta {dag_id} hasta success")
-def dag_scheduled_run(ctx: Ctx, dag_id: str, timeout: int = 240) -> Result:
+def dag_scheduled_run(ctx: Ctx, dag_id: str, timeout: int = 240,
+                      unpause_also: list[str] | None = None) -> Result:
     try:
         ctx.compose.airflow("dags", "reserialize", timeout=300)  # don't wait for the dag-processor
-        ctx.compose.airflow("dags", "unpause", dag_id, timeout=120)
+        for other in [*(unpause_also or []), dag_id]:  # e.g. asset consumers, before the producer runs
+            ctx.compose.airflow("dags", "unpause", other, timeout=120)
         trig = ctx.compose.airflow_json("dags", "trigger", dag_id)
         run_id = trig[0]["dag_run_id"] if isinstance(trig, list) else trig["dag_run_id"]
     except (DockerError, KeyError, IndexError) as e:
@@ -435,6 +458,54 @@ def backfill_done(ctx: Ctx, dag_id: str, start: str, end: str) -> Result:
     if not in_range:
         return False, f"hay backfills, pero ninguno entre {start} y {end}"
     return not not_ok, "runs que no acabaron en success:\n" + "\n".join(not_ok)
+
+
+@check("asset_triggered", lambda dag_id, **_: f"{dag_id} arranca solo cuando se actualiza su asset")
+def asset_triggered(ctx: Ctx, dag_id: str, timeout: int = 180) -> Result:
+    ctx.compose.airflow("dags", "unpause", dag_id, timeout=120)
+    deadline = time.time() + timeout
+    runs: list[dict] = []
+    while time.time() < deadline:
+        runs = [r for r in ctx.compose.airflow_json("dags", "list-runs", dag_id)
+                if r["run_id"].startswith("asset_triggered__")]
+        if any(r["state"] in ("success", "failed") for r in runs):
+            break
+        time.sleep(3)
+    if not runs:
+        return False, (f"{dag_id} no tiene runs lanzados por un asset. ¿Su schedule es el "
+                       f"asset y el productor lo declara en outlets?")
+    states = {r["state"] for r in runs}
+    return "success" in states, f"runs por asset: {', '.join(sorted(states))}"
+
+
+@check("file_equals", lambda path, **_: f"{path} es correcto")
+def file_equals(ctx: Ctx, path: str, expected: str) -> Result:
+    problem = _compare(ctx.workdir / path, ctx.fixtures / expected, path)
+    return problem is None, problem or ""
+
+
+@check("tests_catch", lambda label, **_: f"tus tests detectan: {label}")
+def tests_catch(ctx: Ctx, label: str, swap: dict[str, str], command: str,
+                service: str = "airflow-scheduler") -> Result:
+    """Swap files of the learner's code for broken versions; their test suite must fail."""
+    backups = []
+    try:
+        for src, dst in swap.items():
+            target = ctx.workdir / dst
+            bak = target.with_name(target.name + ".dagslab-bak")
+            if target.exists():
+                shutil.copy2(target, bak)
+            backups.append((target, bak))
+            shutil.copy2(ctx.fixtures / src, target)
+        p = ctx.compose.exec("bash", "-c", command, service=service, timeout=600)
+        return not p.ok, ("tus tests siguen pasando con el código roto; añade un test que "
+                          "compruebe ese comportamiento")
+    finally:
+        for target, bak in backups:
+            if bak.exists():
+                shutil.move(bak, target)
+            else:  # the file did not exist before the swap
+                target.unlink(missing_ok=True)
 
 
 # -- contracts (free missions) -------------------------------------------------------
@@ -534,13 +605,30 @@ def _compare(got_path: Path, want_path: Path, label: str) -> str | None:
     return f"{label} no coincide:\n" + "\n".join(list(diff)[:20])
 
 
+def _arrive_later(ctx: Ctx, files: dict[str, str], delay: float) -> threading.Timer:
+    def place() -> None:
+        for src, dst in files.items():
+            target = ctx.workdir / dst
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ctx.fixtures / src, target)
+    timer = threading.Timer(delay, place)
+    timer.start()
+    return timer
+
+
 @check("dag_output", lambda dag_id, **_: f"{dag_id} produce la salida esperada")
-def dag_output(ctx: Ctx, dag_id: str, dates: list[str], expect: dict[str, str],
+def dag_output(ctx: Ctx, dag_id: str, dates: list[str], expect: dict[str, str] | None = None,
                input: dict[str, str] | None = None, clean: list[str] | None = None,
-               twice: bool = False) -> Result:
+               twice: bool = False, absent: list[str] | None = None,
+               arrive_later: dict[str, str] | None = None, arrive_after: float = 15,
+               log_contains: str | None = None, log_explain: str = "") -> Result:
     """Run a scenario: place inputs, clean outputs, run the DAG on each date (twice if
-    asked, to prove idempotency), compare outputs with fixtures, restore inputs."""
+    asked, to prove idempotency), compare outputs with fixtures, restore inputs.
+    `arrive_later` files are copied in while the run is waiting (for sensors);
+    `absent` paths must not exist afterwards; `log_contains` must appear in the run log."""
     backups: list[tuple[Path, Path | None]] = []
+    expect = expect or {}
+    timer = None
     try:
         for src, dst in (input or {}).items():
             target = ctx.workdir / dst
@@ -556,9 +644,20 @@ def dag_output(ctx: Ctx, dag_id: str, dates: list[str], expect: dict[str, str],
                 shutil.rmtree(p) if p.is_dir() else p.unlink()
         for run in range(2 if twice else 1):
             for date in dates:
+                if arrive_later:
+                    for dst in arrive_later.values():
+                        (ctx.workdir / dst).unlink(missing_ok=True)
+                    timer = _arrive_later(ctx, arrive_later, arrive_after)
                 state, tail = dag_test(ctx, dag_id, date)
+                if timer:
+                    timer.cancel()
                 if state != "success":
                     return False, f"el run de {date} acabó en {state}:\n{tail}"
+                if log_contains and log_contains not in ctx.cache.get("last_dag_test_log", ""):
+                    return False, log_explain or f"el log del run no contiene {log_contains!r}"
+            for path in absent or []:
+                if list(ctx.workdir.glob(path)):
+                    return False, f"{path} no debería existir"
             for got, want in expect.items():
                 problem = _compare(ctx.workdir / got, ctx.fixtures / want, got)
                 if problem:
@@ -566,6 +665,10 @@ def dag_output(ctx: Ctx, dag_id: str, dates: list[str], expect: dict[str, str],
                     return False, prefix + problem
         return True, ""
     finally:
+        if timer:
+            timer.cancel()
+        for dst in (arrive_later or {}).values():
+            (ctx.workdir / dst).unlink(missing_ok=True)
         for target, bak in backups:
             if bak is not None:
                 shutil.move(bak, target)

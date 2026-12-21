@@ -1,0 +1,72 @@
+schema_version: 1
+id: deferrable-sensor
+title: Un sensor deferrable con su trigger
+level: 4
+track: components
+guidance: semi
+minutes: 120
+workspace: lab
+lesson: custom-components
+builds_on:
+- shop-api
+goal: |
+  Un proceso externo deja ficheros part-*.csv en data/landing/<día>/ y, al terminar,
+  un fichero _SUCCESS. Escribe un trigger y un sensor deferrable que esperen ese marcador
+  sin ocupar un worker, y un DAG que, cuando llegue, una las partes.
+rules:
+- 'plugins/shop/triggers.py: FileReadyTrigger(BaseTrigger)(path, poke_interval). serialize() devuelve
+  su ruta de import completa (shop.triggers.FileReadyTrigger) y sus argumentos; run() es asíncrono
+  y emite un TriggerEvent cuando el fichero existe.'
+- 'plugins/shop/sensors.py: FileReadySensor(BaseSensorOperator) con path como template_field.
+  Si el fichero ya está, termina; si no, se difiere con tu trigger y respeta su timeout.'
+- 'dags/landing_merge.py: DAG `landing_merge` (schedule=None): wait_for_landing espera data/landing/<ds>/_SUCCESS
+  y merge une las partes en data/output/landing/<ds>.csv, ordenado por event_id, con una sola
+  cabecera.'
+criteria:
+- type: dag_no_import_errors
+- type: command_ok
+  service: airflow-scheduler
+  title: el trigger se serializa y se reconstruye desde su ruta
+  command: cd /opt/airflow && python -c "from airflow.sdk import BaseSensorOperator; from airflow.triggers.base
+    import BaseTrigger; from shop.sensors import FileReadySensor; from shop.triggers import FileReadyTrigger
+    as T; assert issubclass(FileReadySensor, BaseSensorOperator) and issubclass(T, BaseTrigger);
+    import importlib; p,k=T('/x', 1).serialize(); m,n=p.rsplit('.',1); t=getattr(importlib.import_module(m),n)(**k);
+    assert t.path=='/x'"
+- type: dag_structure
+  dag_id: landing_merge
+  title: landing_merge usa tu sensor
+  tasks:
+  - wait_for_landing
+  - merge
+  edges:
+  - - wait_for_landing
+    - merge
+  bases:
+    wait_for_landing: FileReadySensor
+- type: dag_output
+  title: espera diferida hasta que llega _SUCCESS y une las partes
+  dag_id: landing_merge
+  dates:
+  - '2026-12-15'
+  clean:
+  - data/output/landing
+  arrive_later:
+    markers/_SUCCESS: data/landing/2026-12-15/_SUCCESS
+  arrive_after: 12
+  log_contains: DEFERRED
+  log_explain: 'la tarea no se difirió (no aparece DEFERRED en el log): ¿llamas a self.defer cuando
+    el fichero aún no está?'
+  expect:
+    data/output/landing/2026-12-15.csv: expected/2026-12-15.csv
+hints:
+- 'serialize() devuelve ("shop.triggers.FileReadyTrigger", {"path": ..., "poke_interval": ...}).
+  El triggerer reconstruye el trigger con esa ruta, así que tiene que poder importarse.'
+- 'run() es async: while not os.path.exists(path): await asyncio.sleep(poke_interval); y después
+  yield TriggerEvent({...}). Nada bloqueante dentro.'
+- 'En execute(): self.defer(trigger=FileReadyTrigger(...), method_name="execute_complete", timeout=timedelta(seconds=self.timeout)).
+  execute_complete(self, context, event) recibe el payload del evento.'
+reading:
+- title: Deferrable operators & triggers
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/authoring-and-scheduling/deferring.html
+- title: Sensors
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/sensors.html

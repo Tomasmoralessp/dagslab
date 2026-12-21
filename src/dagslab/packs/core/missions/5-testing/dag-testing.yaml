@@ -1,0 +1,84 @@
+schema_version: 1
+id: dag-testing
+title: Tests que de verdad pillan fallos
+level: 3
+track: testing
+guidance: semi
+minutes: 120
+workspace: lab
+lesson: testing
+builds_on:
+- shop-api
+- deferrable-sensor
+goal: |
+  Escribe una batería de pytest para tus DAGs y tus componentes (hook, operador y
+  trigger). dagslab no solo mira que pasen: rompe tu código a propósito y comprueba que
+  tus tests se dan cuenta.
+rules:
+- Los tests viven en tests/ y se montan en /opt/airflow/tests en los servicios de Airflow. pytest
+  va fijado en requirements.txt.
+- 'Se ejecutan dentro de tu imagen: python -m pytest -q /opt/airflow/tests. Nada de red: ni la
+  API ni la base de datos.'
+- 'Integridad: todos los DAGs importan sin errores y llevan el tag dagslab.'
+- 'Hook: sigue el cursor, reintenta los 5xx y no reintenta los 4xx (sustituye get_conn() por una
+  sesión falsa).'
+- 'Operador: escribe el CSV ordenado por (updated_at, id) con la cabecera pedida (sustituye get_orders).'
+- 'Trigger: serialize() y reconstruir dan el mismo trigger; run() emite el evento si el fichero
+  existe.'
+criteria:
+- type: compose_volume
+  target: /opt/airflow/tests
+  services:
+  - airflow-scheduler
+- type: requirements_pinned
+- type: file_matches
+  path: requirements.txt
+  pattern: (?m)^pytest==
+  message: pytest está en requirements.txt
+- type: services_healthy
+  services:
+  - airflow-scheduler
+- type: glob_count
+  pattern: tests/test_*.py
+  at_least: 3
+- type: command_ok
+  service: airflow-scheduler
+  command: cd /opt/airflow && python -m pytest -q -p no:cacheprovider /opt/airflow/tests
+  title: tus tests pasan
+- type: tests_catch
+  label: un DAG que no importa
+  command: cd /opt/airflow && python -m pytest -q -p no:cacheprovider /opt/airflow/tests
+  swap:
+    broken/zz_broken_dag.py: dags/zz_broken_dag.py
+- type: tests_catch
+  label: un hook que ignora la paginación
+  command: cd /opt/airflow && python -m pytest -q -p no:cacheprovider /opt/airflow/tests
+  swap:
+    broken/hooks_no_pagination.py: plugins/shop/hooks.py
+- type: tests_catch
+  label: un hook que no reintenta
+  command: cd /opt/airflow && python -m pytest -q -p no:cacheprovider /opt/airflow/tests
+  swap:
+    broken/hooks_no_retry.py: plugins/shop/hooks.py
+- type: tests_catch
+  label: un operador que ordena mal
+  command: cd /opt/airflow && python -m pytest -q -p no:cacheprovider /opt/airflow/tests
+  swap:
+    broken/operators_wrong_order.py: plugins/shop/operators.py
+- type: tests_catch
+  label: un trigger que no se puede reconstruir
+  command: cd /opt/airflow && python -m pytest -q -p no:cacheprovider /opt/airflow/tests
+  swap:
+    broken/triggers_bad_path.py: plugins/shop/triggers.py
+hints:
+- 'DagBag: from airflow.dag_processing.dagbag import DagBag; DagBag("/opt/airflow/dags").import_errors
+  tiene que estar vacío. Usa un fixture con scope="session" para cargarlo una vez.'
+- 'Para el hook, monkeypatch.setattr(hook, "get_conn", lambda: FakeSession([...])) con respuestas
+  preparadas (status_code, json(), raise_for_status()). Cuenta las llamadas para probar los reintentos.'
+- 'Para el trigger: asyncio.run(asyncio.wait_for(trigger.run().__anext__(), timeout=5)) te da
+  el primer evento. Con un fichero creado en tmp_path no hay que esperar.'
+reading:
+- title: 'Best practices: testing a DAG'
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/best-practices.html#testing-a-dag
+- title: 'pytest: monkeypatch'
+  url: https://docs.pytest.org/en/stable/how-to/monkeypatch.html

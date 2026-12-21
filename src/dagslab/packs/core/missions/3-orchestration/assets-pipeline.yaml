@@ -1,0 +1,57 @@
+schema_version: 1
+id: assets-pipeline
+title: DAGs que se disparan con datos (assets)
+level: 3
+track: orchestration
+guidance: semi
+minutes: 75
+workspace: lab
+lesson: assets
+goal: |
+  Separa la ingesta del informe en dos DAGs en dags/orders_assets.py, unidos por un
+  asset: cuando `orders_stage` actualiza data/staging/orders.parquet, `orders_report` se
+  ejecuta solo, sin horario.
+rules:
+- El asset es Asset("file:///opt/airflow/data/staging/orders.parquet").
+- 'orders_stage (schedule=None): la tarea stage convierte data/input/orders.csv a Parquet con
+  DuckDB y declara el asset en outlets.'
+- 'orders_report: su schedule es el asset. La tarea report lee el Parquet con DuckDB y escribe
+  data/output/report/customer_totals.csv (mismo formato que en first-taskflow).'
+- 'Escribe los ficheros de forma atómica (temporal + rename): el consumidor nunca debe ver uno
+  a medias.'
+criteria:
+- type: dag_no_import_errors
+- type: dag_structure
+  dag_id: orders_stage
+  title: stage publica el asset
+  outlets:
+    stage:
+    - file:///opt/airflow/data/staging/orders.parquet
+- type: dag_structure
+  dag_id: orders_report
+  title: orders_report se programa con el asset
+  timetable: AssetTriggeredTimetable
+  tasks:
+  - report
+- type: dag_scheduled_run
+  dag_id: orders_stage
+  unpause_also:
+  - orders_report
+  title: el scheduler ejecuta orders_stage
+- type: asset_triggered
+  dag_id: orders_report
+- type: file_equals
+  path: data/output/report/customer_totals.csv
+  expected: expected/customer_totals.csv
+hints:
+- 'Define el Asset una vez, arriba del fichero, y úsalo en los dos DAGs: @task(outlets=[orders_parquet])
+  y @dag(schedule=[orders_parquet]).'
+- 'DuckDB lee y escribe directamente: copy (select ... from read_csv(''...'')) to ''...'' (format
+  parquet). Para el informe, read_parquet(''...'').'
+- El consumidor tiene que estar activo (unpaused) para recibir el evento. dagslab lo activa al
+  comprobar, pero en tu stack lo haces tú desde la UI o con airflow dags unpause.
+reading:
+- title: Asset-aware scheduling
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/authoring-and-scheduling/asset-scheduling.html
+- title: 'DuckDB: CSV y Parquet'
+  url: https://duckdb.org/docs/stable/data/overview

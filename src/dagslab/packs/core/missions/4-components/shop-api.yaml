@@ -1,0 +1,104 @@
+schema_version: 1
+id: shop-api
+title: Tu propio hook y operador contra una API
+level: 3
+track: components
+guidance: semi
+minutes: 150
+workspace: lab
+lesson: custom-components
+goal: |
+  Tienes una API de pedidos de prueba en mock-api/server.py (léela: pagina, pide token y a
+  veces falla con 503). Súbela a tu stack y escribe un hook y un operador propios para
+  exportar, cada día, los pedidos actualizados en el intervalo de datos.
+rules:
+- 'Servicio `shop-api` en tu compose: python:3.13-slim que ejecuta /app/server.py, con ./mock-api
+  en /app y ./data/api en /data (solo lectura), SHOP_API_TOKEN desde .env, puerto 8001 publicado
+  y healthcheck contra /health.'
+- 'Conexión `shop_api` en AIRFLOW_CONN_SHOP_API (.env): host shop-api, puerto 8000 y el token
+  como password.'
+- 'plugins/shop/hooks.py: ShopApiHook(BaseHook), ShopApiHook(shop_conn_id="shop_api"). get_conn()
+  devuelve una requests.Session ya autenticada; get_orders(since, before) devuelve todos los pedidos
+  siguiendo next_cursor y reintenta los 5xx (no los 4xx).'
+- 'plugins/shop/operators.py: ShopOrdersToCsvOperator(BaseOperator) con since, before y output_path
+  como template_fields; escribe id,customer,amount,status,updated_at ordenado por (updated_at,
+  id).'
+- 'dags/shop_orders.py: DAG `shop_orders` diario con CronDataIntervalTimetable, retries >= 2,
+  una tarea export_orders que escribe data/output/shop/<inicio del intervalo>.csv.'
+- El token no aparece en ningún fichero de plugins/ ni dags/.
+criteria:
+- type: compose_valid
+- type: env_keys
+  keys:
+  - SHOP_API_TOKEN
+  - AIRFLOW_CONN_SHOP_API
+- type: services_healthy
+  services:
+  - shop-api
+  - airflow-scheduler
+- type: http_json
+  url: http://localhost:8001/health
+  expect:
+    status: ok
+- type: file_not_matches
+  path: plugins/shop/hooks.py
+  pattern: (?i)(change-me|bearer\s+[a-z0-9_-]{6,}|password\s*=\s*[\"'][^\"']+[\"'])
+  message: el hook no lleva el token escrito
+- type: dag_no_import_errors
+- type: command_ok
+  service: airflow-scheduler
+  title: ShopApiHook es un BaseHook y el operador tiene los template_fields pedidos
+  command: cd /opt/airflow && python -c "from airflow.sdk import BaseHook, BaseOperator; from
+    shop.hooks import ShopApiHook; from shop.operators import ShopOrdersToCsvOperator as O; assert
+    issubclass(ShopApiHook, BaseHook) and issubclass(O, BaseOperator); assert {'since','before','output_path'}
+    <= set(O.template_fields)"
+- type: dag_structure
+  dag_id: shop_orders
+  title: shop_orders usa tu operador
+  tasks:
+  - export_orders
+  bases:
+    export_orders: ShopOrdersToCsvOperator
+  timetable: CronDataIntervalTimetable
+  retries_at_least: 2
+  tags:
+  - dagslab
+- type: dag_output
+  title: tres días seguidos, con paginación y 503 por medio
+  dag_id: shop_orders
+  dates:
+  - '2026-12-08'
+  - '2026-12-09'
+  - '2026-12-10'
+  clean:
+  - data/output/shop
+  expect:
+    data/output/shop/2026-12-07.csv: expected/2026-12-07.csv
+    data/output/shop/2026-12-08.csv: expected/2026-12-08.csv
+    data/output/shop/2026-12-09.csv: expected/2026-12-09.csv
+- type: dag_output
+  title: correcto con otros datos en la API
+  dag_id: shop_orders
+  dates:
+  - '2026-12-09'
+  clean:
+  - data/output/shop
+  input:
+    variants/orders.json: data/api/orders.json
+  expect:
+    data/output/shop/2026-12-08.csv: expected/variant-2026-12-08.csv
+hints:
+- 'El hook lee la conexión una vez: conn = self.get_connection(self.shop_conn_id); con conn.host,
+  conn.port y conn.password montas la URL y la cabecera Authorization: Bearer <token>.'
+- 'Bucle de paginación: pide, acumula page["data"], y repite con cursor=page["next_cursor"] mientras
+  no sea null. Reintento: si status >= 500 espera un poco y repite (3 intentos); si < 500, resp.raise_for_status().'
+- 'En el DAG: since="{{ data_interval_start.isoformat() }}", before="{{ data_interval_end.isoformat()
+  }}", output_path=".../{{ data_interval_start | ds }}.csv". Plugins va en el sys.path: from shop.operators
+  import ...'
+reading:
+- title: Creating a custom operator
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/howto/custom-operator.html
+- title: Connections & Hooks
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/authoring-and-scheduling/connections.html
+- title: Plugins (módulos en plugins/)
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/administration-and-deployment/modules_management.html

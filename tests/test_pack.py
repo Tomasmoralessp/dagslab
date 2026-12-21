@@ -26,11 +26,18 @@ def test_referenced_fixtures_and_solutions_exist():
     for lm in pack.missions:
         assert lm.solution.is_dir(), f"{lm.id}: no reference solution"
         for c in lm.mission.all_checks():
+            fixtures = []
             if c.type == "dag_output":
-                for want in c.params["expect"].values():
-                    assert (lm.fixtures / want).is_file(), f"{lm.id}: missing {want}"
-                for src in c.params.get("input", {}):
-                    assert (lm.fixtures / src).is_file(), f"{lm.id}: missing {src}"
+                fixtures += list((c.params.get("expect") or {}).values())
+                fixtures += list(c.params.get("input") or {}) + list(c.params.get("arrive_later") or {})
+            elif c.type == "file_equals":
+                fixtures.append(c.params["expected"])
+            elif c.type == "tests_catch":
+                fixtures += list(c.params["swap"])
+            for f in fixtures:
+                assert (lm.fixtures / f).is_file(), f"{lm.id}: missing fixture {f}"
+            for dep in lm.mission.builds_on:
+                assert any(m.id == dep for m in pack.missions), f"{lm.id}: unknown builds_on {dep}"
 
 
 def test_lessons_named_by_missions_exist():

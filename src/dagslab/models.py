@@ -52,6 +52,7 @@ class Mission(Strict):
     minutes: int = Field(gt=0)
     workspace: Literal["lab", "project"] = "lab"
     folder: str | None = None  # project folder shared by several missions (milestones)
+    builds_on: list[str] = []  # missions whose code this one reuses (ids in the same pack)
     lesson: str | None = None  # topic for `dagslab learn`
     goal: str
     rules: list[str] = []

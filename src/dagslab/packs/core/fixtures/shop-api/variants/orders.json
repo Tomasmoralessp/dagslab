@@ -1,0 +1,289 @@
+[
+ {
+  "id": "A0036",
+  "customer": "elena",
+  "amount": "33.43",
+  "status": "paid",
+  "updated_at": "2026-12-07T00:00:00Z"
+ },
+ {
+  "id": "A0011",
+  "customer": "dario",
+  "amount": "236.94",
+  "status": "paid",
+  "updated_at": "2026-12-11T23:45:42Z"
+ },
+ {
+  "id": "A0021",
+  "customer": "carla",
+  "amount": "95.96",
+  "status": "pending",
+  "updated_at": "2026-12-08T00:49:18Z"
+ },
+ {
+  "id": "A0006",
+  "customer": "bruno",
+  "amount": "88.22",
+  "status": "paid",
+  "updated_at": "2026-12-08T05:32:37Z"
+ },
+ {
+  "id": "A0039",
+  "customer": "ana",
+  "amount": "61.23",
+  "status": "pending",
+  "updated_at": "2026-12-09T21:07:15Z"
+ },
+ {
+  "id": "A0025",
+  "customer": "dario",
+  "amount": "55.08",
+  "status": "pending",
+  "updated_at": "2026-12-06T06:19:57Z"
+ },
+ {
+  "id": "A0030",
+  "customer": "dario",
+  "amount": "121.68",
+  "status": "refunded",
+  "updated_at": "2026-12-07T17:03:14Z"
+ },
+ {
+  "id": "A0004",
+  "customer": "gara",
+  "amount": "152.36",
+  "status": "pending",
+  "updated_at": "2026-12-10T04:34:29Z"
+ },
+ {
+  "id": "A0012",
+  "customer": "dario",
+  "amount": "242.97",
+  "status": "pending",
+  "updated_at": "2026-12-10T00:14:43Z"
+ },
+ {
+  "id": "A0032",
+  "customer": "bruno",
+  "amount": "51.36",
+  "status": "paid",
+  "updated_at": "2026-12-08T05:02:21Z"
+ },
+ {
+  "id": "A0010",
+  "customer": "fabio",
+  "amount": "129.69",
+  "status": "paid",
+  "updated_at": "2026-12-10T23:22:14Z"
+ },
+ {
+  "id": "A0015",
+  "customer": "elena",
+  "amount": "107.62",
+  "status": "pending",
+  "updated_at": "2026-12-08T10:19:47Z"
+ },
+ {
+  "id": "A0020",
+  "customer": "carla",
+  "amount": "32.89",
+  "status": "paid",
+  "updated_at": "2026-12-10T02:07:31Z"
+ },
+ {
+  "id": "A0027",
+  "customer": "fabio",
+  "amount": "72.08",
+  "status": "refunded",
+  "updated_at": "2026-12-06T00:00:00Z"
+ },
+ {
+  "id": "A0013",
+  "customer": "elena",
+  "amount": "141.75",
+  "status": "paid",
+  "updated_at": "2026-12-07T21:31:01Z"
+ },
+ {
+  "id": "A0024",
+  "customer": "ana",
+  "amount": "59.43",
+  "status": "refunded",
+  "updated_at": "2026-12-09T03:35:04Z"
+ },
+ {
+  "id": "A0002",
+  "customer": "dario",
+  "amount": "7.66",
+  "status": "paid",
+  "updated_at": "2026-12-06T20:46:03Z"
+ },
+ {
+  "id": "A0016",
+  "customer": "dario",
+  "amount": "154.28",
+  "status": "pending",
+  "updated_at": "2026-12-08T20:23:20Z"
+ },
+ {
+  "id": "A0028",
+  "customer": "dario",
+  "amount": "89.32",
+  "status": "paid",
+  "updated_at": "2026-12-07T16:16:30Z"
+ },
+ {
+  "id": "A0007",
+  "customer": "elena",
+  "amount": "205.61",
+  "status": "paid",
+  "updated_at": "2026-12-06T08:34:00Z"
+ },
+ {
+  "id": "A0008",
+  "customer": "fabio",
+  "amount": "205.72",
+  "status": "refunded",
+  "updated_at": "2026-12-09T02:47:12Z"
+ },
+ {
+  "id": "A0026",
+  "customer": "gara",
+  "amount": "139.74",
+  "status": "paid",
+  "updated_at": "2026-12-06T14:56:38Z"
+ },
+ {
+  "id": "A0034",
+  "customer": "gara",
+  "amount": "201.34",
+  "status": "paid",
+  "updated_at": "2026-12-11T13:19:20Z"
+ },
+ {
+  "id": "A0009",
+  "customer": "gara",
+  "amount": "26.40",
+  "status": "paid",
+  "updated_at": "2026-12-10T00:00:00Z"
+ },
+ {
+  "id": "A0038",
+  "customer": "gara",
+  "amount": "168.80",
+  "status": "paid",
+  "updated_at": "2026-12-11T08:26:44Z"
+ },
+ {
+  "id": "A0005",
+  "customer": "fabio",
+  "amount": "157.94",
+  "status": "refunded",
+  "updated_at": "2026-12-06T00:14:33Z"
+ },
+ {
+  "id": "A0035",
+  "customer": "gara",
+  "amount": "7.11",
+  "status": "paid",
+  "updated_at": "2026-12-07T11:11:01Z"
+ },
+ {
+  "id": "A0023",
+  "customer": "gara",
+  "amount": "215.48",
+  "status": "paid",
+  "updated_at": "2026-12-08T07:28:29Z"
+ },
+ {
+  "id": "A0031",
+  "customer": "bruno",
+  "amount": "118.86",
+  "status": "pending",
+  "updated_at": "2026-12-07T10:56:23Z"
+ },
+ {
+  "id": "A0037",
+  "customer": "elena",
+  "amount": "42.93",
+  "status": "paid",
+  "updated_at": "2026-12-09T07:35:56Z"
+ },
+ {
+  "id": "A0001",
+  "customer": "carla",
+  "amount": "166.08",
+  "status": "paid",
+  "updated_at": "2026-12-08T21:06:51Z"
+ },
+ {
+  "id": "A0017",
+  "customer": "fabio",
+  "amount": "182.95",
+  "status": "paid",
+  "updated_at": "2026-12-06T04:26:27Z"
+ },
+ {
+  "id": "A0040",
+  "customer": "dario",
+  "amount": "124.99",
+  "status": "paid",
+  "updated_at": "2026-12-09T01:08:18Z"
+ },
+ {
+  "id": "A0014",
+  "customer": "bruno",
+  "amount": "129.28",
+  "status": "paid",
+  "updated_at": "2026-12-09T08:50:58Z"
+ },
+ {
+  "id": "A0041",
+  "customer": "fabio",
+  "amount": "236.94",
+  "status": "paid",
+  "updated_at": "2026-12-07T14:15:18Z"
+ },
+ {
+  "id": "A0033",
+  "customer": "elena",
+  "amount": "6.64",
+  "status": "paid",
+  "updated_at": "2026-12-11T12:49:32Z"
+ },
+ {
+  "id": "A0022",
+  "customer": "gara",
+  "amount": "127.50",
+  "status": "paid",
+  "updated_at": "2026-12-10T21:58:49Z"
+ },
+ {
+  "id": "A0018",
+  "customer": "gara",
+  "amount": "167.58",
+  "status": "paid",
+  "updated_at": "2026-12-11T00:00:00Z"
+ },
+ {
+  "id": "A0003",
+  "customer": "carla",
+  "amount": "162.64",
+  "status": "refunded",
+  "updated_at": "2026-12-08T22:16:29Z"
+ },
+ {
+  "id": "A0019",
+  "customer": "carla",
+  "amount": "217.20",
+  "status": "refunded",
+  "updated_at": "2026-12-11T17:03:21Z"
+ },
+ {
+  "id": "A0029",
+  "customer": "dario",
+  "amount": "95.23",
+  "status": "paid",
+  "updated_at": "2026-12-09T02:51:33Z"
+ }
+]

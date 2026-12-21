@@ -1,0 +1,140 @@
+schema_version: 1
+id: taskflow-patterns
+title: 'TaskFlow a fondo: mapeo, ramas y cortocircuito'
+level: 2
+track: taskflow
+guidance: semi
+minutes: 90
+workspace: lab
+lesson: taskflow
+goal: |
+  Escribe dags/shipments_report.py: un DAG `shipments_report` que cada día (la fecha
+  lógica, `ds`) informe de los envíos entregados de data/input/shipments.csv, usando las
+  variantes de TaskFlow que más se usan en DAGs reales.
+rules:
+- Solo cuentan los envíos con status == delivered y shipped_on == ds.
+- 'extract: devuelve esas filas. has_shipments (@task.short_circuit): si no hay ninguna, el resto
+  del DAG se salta y no se escribe nada.'
+- 'regions: lista ordenada de regiones del día. write_region es una tarea mapeada (.expand) por
+  región: escribe data/output/shipments/<ds>/<region>.csv con shipment_id,weight_kg (weight_kg
+  tal cual viene), ordenado por shipment_id.'
+- stats (@task con multiple_outputs=True) devuelve shipments y total_kg (2 decimales); write_summary
+  los recibe por separado y escribe data/output/shipments/<ds>/summary.csv con cabecera shipments,total_kg.
+- 'is_monday (@task.branch): los lunes sigue por weekly_rollup, el resto de días por skip_rollup.
+  weekly_rollup escribe data/output/shipments/<ds>/weekly.csv con region,shipments,total_kg de
+  los entregados en los 7 días que acaban en ds, por región ascendente.'
+- done se ejecuta tras la rama que toque (piensa en su trigger_rule).
+- 'Tags: dagslab. schedule=None.'
+criteria:
+- type: dag_no_import_errors
+- type: dag_structure
+  dag_id: shipments_report
+  title: las tareas y sus tipos son los pedidos
+  tasks:
+  - extract
+  - has_shipments
+  - regions
+  - write_region
+  - stats
+  - write_summary
+  - is_monday
+  - weekly_rollup
+  - skip_rollup
+  - done
+  edges:
+  - - extract
+    - has_shipments
+  - - has_shipments
+    - regions
+  - - has_shipments
+    - stats
+  - - has_shipments
+    - is_monday
+  - - is_monday
+    - weekly_rollup
+  - - is_monday
+    - skip_rollup
+  - - weekly_rollup
+    - done
+  - - skip_rollup
+    - done
+  - - regions
+    - write_region
+  - - stats
+    - write_summary
+  taskflow: true
+  tags:
+  - dagslab
+  mapped:
+  - write_region
+  bases:
+    has_shipments: _ShortCircuitDecoratedOperator
+    is_monday: _BranchPythonDecoratedOperator
+  trigger_rules:
+    done: none_failed_min_one_success
+- type: dag_output
+  title: 'un lunes: regiones, resumen y semanal'
+  dag_id: shipments_report
+  dates:
+  - '2026-12-14'
+  clean: &id001
+  - data/output/shipments
+  expect:
+    data/output/shipments/2026-12-14/east.csv: expected/2026-12-14/east.csv
+    data/output/shipments/2026-12-14/islands.csv: expected/2026-12-14/islands.csv
+    data/output/shipments/2026-12-14/north.csv: expected/2026-12-14/north.csv
+    data/output/shipments/2026-12-14/south.csv: expected/2026-12-14/south.csv
+    data/output/shipments/2026-12-14/west.csv: expected/2026-12-14/west.csv
+    data/output/shipments/2026-12-14/summary.csv: expected/2026-12-14/summary.csv
+    data/output/shipments/2026-12-14/weekly.csv: expected/2026-12-14/weekly.csv
+- type: dag_output
+  title: 'un miércoles: sin semanal'
+  dag_id: shipments_report
+  dates:
+  - '2026-12-16'
+  clean: *id001
+  expect:
+    data/output/shipments/2026-12-16/east.csv: expected/2026-12-16/east.csv
+    data/output/shipments/2026-12-16/islands.csv: expected/2026-12-16/islands.csv
+    data/output/shipments/2026-12-16/west.csv: expected/2026-12-16/west.csv
+    data/output/shipments/2026-12-16/summary.csv: expected/2026-12-16/summary.csv
+  absent:
+  - data/output/shipments/2026-12-16/weekly.csv
+- type: dag_output
+  title: 'un día sin entregas: no se escribe nada'
+  dag_id: shipments_report
+  dates:
+  - '2026-12-10'
+  clean: *id001
+  absent:
+  - data/output/shipments/2026-12-10
+- type: dag_output
+  title: correcto con datos ocultos, dos veces seguidas
+  dag_id: shipments_report
+  dates:
+  - '2026-12-14'
+  clean: *id001
+  twice: true
+  input:
+    variants/shipments.csv: data/input/shipments.csv
+  expect:
+    data/output/shipments/2026-12-14/islands.csv: expected/variant-2026-12-14/islands.csv
+    data/output/shipments/2026-12-14/north.csv: expected/variant-2026-12-14/north.csv
+    data/output/shipments/2026-12-14/summary.csv: expected/variant-2026-12-14/summary.csv
+    data/output/shipments/2026-12-14/weekly.csv: expected/variant-2026-12-14/weekly.csv
+hints:
+- Las tareas mapeadas reciben la lista con .expand(region=regions(rows)) y lo que no varía con
+  .partial(rows=rows). Cada instancia escribe su propio fichero.
+- 'Con multiple_outputs=True puedes indexar el resultado: s = stats(rows); write_summary(s["shipments"],
+  s["total_kg"]). Las dependencias sin datos se ponen con >>: gate >> [regs, s, branch].'
+- Una rama devuelve el task_id a seguir; la otra queda skipped. done con trigger_rule="none_failed_min_one_success"
+  corre aunque una rama esté skipped. El short_circuit, por defecto, salta todo lo que va detrás.
+reading:
+- title: Dynamic Task Mapping
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/authoring-and-scheduling/dynamic-task-mapping.html
+- title: Branching y trigger rules
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/dags.html#control-flow
+- title: TaskFlow
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/taskflow.html
+expected: |
+  data/output/shipments/2026-12-14/{east,islands,north,south,west}.csv, summary.csv, weekly.csv

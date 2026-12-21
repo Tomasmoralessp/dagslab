@@ -92,17 +92,24 @@ Missions come in four kinds:
 
 Each new tool is introduced with a lesson, then a small kata, then a project.
 
-Available now, the `core` ramp:
+Available now, 9 `core` missions, each validated with its reference solution against a real
+Airflow 3.4.1 stack:
 
 | Mission | You practise |
 |---|---|
 | `stack-from-scratch` | a LocalExecutor stack written by hand: services, YAML anchors, healthchecks, startup order, secrets in `.env`, an image built with the 3.4.1 constraints file |
 | `first-taskflow` | a 3-task TaskFlow ETL, data passed through XCom, checked against hidden data |
 | `daily-partitions` | data intervals (`CronDataIntervalTimetable`), idempotent partitioned writes, a backfill |
+| `taskflow-patterns` | dynamic task mapping, `multiple_outputs`, `@task.branch`, `@task.short_circuit`, trigger rules |
+| `postgres-warehouse` | a Postgres warehouse service, a connection from `.env`, `SQLExecuteQueryOperator` with `.sql` files, `PostgresHook`, atomic and idempotent loads |
+| `assets-pipeline` | producer and consumer DAGs linked by an `Asset`, DuckDB and Parquet |
+| `shop-api` | your own hook and operator against a mock API with auth, pagination and random 503s |
+| `deferrable-sensor` | your own trigger and deferrable sensor, checked to really defer |
+| `dag-testing` | a pytest suite for DAGs and components; dagslab breaks your code and your tests must notice |
 
 Planned (see [docs/DESIGN.md](docs/DESIGN.md)):
-- **`core`**: TaskFlow, connectors and SQL, orchestration, custom components (hooks,
-  operators, sensors, deferrable triggers, timetables, listeners), testing, clean DAGs.
+- **`core`** (rest): more connectors, timetables, listeners, clean DAGs, incidents, the
+  closing capstones.
 - **`data-transform`**: DuckDB, dbt, data quality.
 - **`data-lake`**: dlt, Iceberg, Spark.
 - **`data-products`**: ML, catalog, BI.

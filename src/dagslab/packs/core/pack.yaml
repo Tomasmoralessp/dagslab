@@ -15,3 +15,9 @@ order:
   - stack-from-scratch
   - first-taskflow
   - daily-partitions
+  - taskflow-patterns
+  - postgres-warehouse
+  - assets-pipeline
+  - shop-api
+  - deferrable-sensor
+  - dag-testing

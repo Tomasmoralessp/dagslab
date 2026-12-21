@@ -62,3 +62,17 @@ docker compose exec airflow-scheduler airflow dags test demo
 
 Ejecuta el DAG entero en un solo proceso, sin pasar por el scheduler, e imprime los logs.
 Es la forma más rápida de iterar.
+
+## Variantes que más se usan
+
+| Decorador / método | Para qué |
+|---|---|
+| `@task(multiple_outputs=True)` | devolver un dict y usar cada clave por separado: `s["total"]` |
+| `t.partial(fijo=x).expand(var=lista)` | una instancia de la tarea por elemento (mapeo dinámico) |
+| `@task.branch` | devolver el `task_id` (o lista) por el que sigue el DAG; el resto queda skipped |
+| `@task.short_circuit` | devolver False corta todo lo que va detrás |
+| `@task_group` | agrupar tareas en la UI y reutilizar un bloque |
+| `@task.virtualenv(requirements=[...])` | una tarea con dependencias aisladas |
+| `trigger_rule="none_failed_min_one_success"` | la tarea que junta ramas: corre si ninguna falló y al menos una acabó bien |
+
+Las dependencias sin datos se ponen con `>>`: `gate >> [a, b]`.

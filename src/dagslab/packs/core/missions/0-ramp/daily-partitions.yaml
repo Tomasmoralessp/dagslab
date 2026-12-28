@@ -26,7 +26,8 @@ steps:
     explain: |
       En Airflow 3.4, `schedule="@daily"` usa CronTriggerTimetable: el run no tiene
       intervalo (data_interval_start == data_interval_end). Para trabajar por intervalos,
-      usa `CronDataIntervalTimetable("@daily", timezone="UTC")` (de airflow.sdk). El run que se dispara el día D procesa el día D-1.
+      usa `CronDataIntervalTimetable("@daily", timezone="UTC")` (de airflow.sdk).
+      El run que se dispara el día D procesa el día D-1.
     checks:
       - {type: dag_no_import_errors}
       - type: dag_structure

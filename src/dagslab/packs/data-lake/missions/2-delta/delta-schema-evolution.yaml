@@ -1,0 +1,141 @@
+schema_version: 1
+id: delta-schema-evolution
+title: "Un origen que cambia: evolucionar, rechazar o poner en cuarentena"
+level: 3
+track: delta
+guidance: semi
+minutes: 100
+workspace: project
+folder: lakehouse
+lesson: delta
+goal: |
+  El TPV se actualiza sin avisar: una columna cambia de nombre, aparece otra, llegan importes con texto.
+  Escribe una carga con contrato: lo que esperabas entra, las filas malas se apartan con su motivo y un
+  fichero con columnas desconocidas no entra hasta que alguien lo mire.
+rules:
+  - "Trabajas en ~/dagslab-work/projects/lakehouse con el servicio `spark` de spark-kata. Si empiezas
+    aquí, copia env.example a .env, pon tu `id -u` en AIRFLOW_UID y levántalo."
+  - "`python /jobs/load_contract.py <csv> <tabla> <cuarentena>` carga un fichero diario. Los tienes en
+    data/delta-schema/landing, del 2026-12-01.csv al 2026-12-05.csv. El nombre es el business_date de todas
+    sus filas. El orden de las columnas puede cambiar: guíate por la cabecera."
+  - "Columnas obligatorias: ticket_id string, location_id string, business_date date, status string, total
+    decimal(10,2), updated_at timestamp. La única opcional es channel string. total_amount es el
+    nombre nuevo de total."
+  - "La tabla nace solo con las seis columnas obligatorias. channel entra cuando llega el primer
+    fichero que la trae, evolucionando el esquema. Las filas anteriores la tienen a null."
+  - "Si el fichero trae una columna que no es del contrato, o le falta una obligatoria, el trabajo
+    termina con un código distinto de 0 y no escribe nada en ninguna de las dos tablas."
+  - "La tabla tiene dos CHECK constraints: non_negative_total (total >= 0) y known_status (status es open,
+    paid o void)."
+  - "Las filas malas van a la tabla Delta de cuarentena: batch date (el día del fichero), ticket_id string y
+    reason string. reason es el primer motivo que se cumpla: bad_type (un valor que no se puede convertir a
+    su tipo), missing_value (ticket_id o total vacíos), negative_total, unknown_status."
+  - "Repetir un fichero deja las dos tablas igual: se reemplaza ese día, no se añade."
+criteria:
+  - {type: services_healthy, services: [spark]}
+  - type: command_output
+    title: antes del cambio, la tabla solo tiene las seis columnas del contrato
+    service: spark
+    command: >-
+      for day in 01 02; do python /jobs/load_contract.py /data/delta-schema/landing/2026-12-$day.csv
+      /data/.check/tickets /data/.check/quarantine || exit 1; done;
+      python -c "from pyspark.sql import SparkSession;
+      t = SparkSession.builder.getOrCreate().read.format('delta').load('/data/.check/tickets');
+      print(*sorted(' '.join(c) for c in t.dtypes), sep='\n')" > /data/.check/columns.txt
+    clean: ["data/.check/*"]
+    expect: {data/.check/columns.txt: expected/columns.txt}
+  - type: command_ok
+    title: un fichero con una columna desconocida se rechaza entero y no deja rastro
+    service: spark
+    command: >-
+      count() { ls /data/.check/tickets/_delta_log/*.json /data/.check/quarantine/_delta_log/*.json | wc -l; };
+      before=$(count);
+      if python /jobs/load_contract.py /data/delta-schema/landing/2026-12-04.csv /data/.check/tickets
+      /data/.check/quarantine >/tmp/load.log 2>&1; then
+      echo "2026-12-04.csv trae la columna tip, que no es del contrato, y el trabajo acabó con código 0";
+      exit 1; fi;
+      if [ "$before" != "$(count)" ]; then
+      echo "el trabajo falla, pero antes ha escrito: comprueba la cabecera antes de tocar las tablas";
+      exit 1; fi
+  - type: command_output
+    title: channel entra en la tabla y las filas malas van a cuarentena, también al repetir
+    service: spark
+    command: >-
+      for day in 01 02 03 05; do python /jobs/load_contract.py /data/delta-schema/landing/2026-12-$day.csv
+      /data/.check/tickets /data/.check/quarantine || exit 1; done;
+      python /data/.fixtures/export.py "select ticket_id, business_date, status, total, channel
+      from delta.\`/data/.check/tickets\` order by ticket_id" /data/.check/tickets.csv &&
+      python /data/.fixtures/export.py "select batch, ticket_id, reason
+      from delta.\`/data/.check/quarantine\` order by batch, reason, ticket_id" /data/.check/quarantine.csv
+    input: {tools/export.py: data/.fixtures/export.py}
+    clean: ["data/.check/*"]
+    twice: true
+    timeout: 900
+    expect:
+      data/.check/tickets.csv: expected/visible/tickets.csv
+      data/.check/quarantine.csv: expected/visible/quarantine.csv
+  - type: command_output
+    title: las dos CHECK constraints están en la tabla y rechazan una fila mala
+    service: spark
+    command: python /data/.fixtures/constraints.py /data/.check/tickets
+    input: {tools/constraints.py: data/.fixtures/constraints.py}
+    expect: {}
+  - type: command_output
+    title: con otros ficheros, también acierta
+    service: spark
+    command: >-
+      for day in 01 02 03 05; do python /jobs/load_contract.py /data/.fixtures/landing/2026-12-$day.csv
+      /data/.check/tickets /data/.check/quarantine || exit 1; done;
+      python /data/.fixtures/export.py "select ticket_id, business_date, status, total, channel
+      from delta.\`/data/.check/tickets\` order by ticket_id" /data/.check/tickets.csv &&
+      python /data/.fixtures/export.py "select batch, ticket_id, reason
+      from delta.\`/data/.check/quarantine\` order by batch, reason, ticket_id" /data/.check/quarantine.csv
+    input:
+      tools/export.py: data/.fixtures/export.py
+      variants/landing/2026-12-01.csv: data/.fixtures/landing/2026-12-01.csv
+      variants/landing/2026-12-02.csv: data/.fixtures/landing/2026-12-02.csv
+      variants/landing/2026-12-03.csv: data/.fixtures/landing/2026-12-03.csv
+      variants/landing/2026-12-05.csv: data/.fixtures/landing/2026-12-05.csv
+    clean: ["data/.check/*"]
+    timeout: 900
+    expect:
+      data/.check/tickets.csv: expected/variant/tickets.csv
+      data/.check/quarantine.csv: expected/variant/quarantine.csv
+hints:
+  - |
+    Separa tres preguntas. ¿Conozco estas columnas? Se responde con la cabecera, antes de tocar Spark.
+    ¿Vale esta fila? Se responde con una columna `reason`. ¿Cómo repito un día sin duplicarlo? Se
+    responde con el modo de escritura.
+  - |
+    Herramientas: lee el CSV sin esquema, para que todo sea texto, y convierte con `try_cast`. Si el texto no
+    es null y el resultado sí, el tipo es malo. `F.coalesce` se queda con el primer motivo. Al escribir,
+    `mode("overwrite")` con `option("replaceWhere", ...)` y `option("mergeSchema", "true")`. Las constraints
+    se crean con `alter table ... add constraint`, y las que ya hay salen en `properties` de
+    `describe detail`.
+  - |
+    Esqueleto:
+      header = ... primera línea del CSV, con total_amount renombrada ...
+      if ... sobra o falta algo ...: sys.exit("...")
+      create table if not exists ... + las constraints que falten
+      checked = ... columnas convertidas + reason ...
+      checked.where("reason is null")      -> tabla, solo ese business_date
+      checked.where("reason is not null")  -> cuarentena, solo ese batch
+reading:
+  - title: Validación y evolución de esquema, replaceWhere
+    url: https://docs.delta.io/delta-batch/
+  - title: Constraints
+    url: https://docs.delta.io/delta-constraints/
+  - title: Evolución de esquema en Auto Loader (Databricks)
+    url: https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/schema
+expected: |
+  Tras cargar los días 1, 2, 3 y 5, la tabla tiene siete columnas y channel es null en los dos primeros días.
+  La cuarentena:
+    batch       ticket_id  reason
+    2026-12-01  T000002    bad_type
+    2026-12-02  T000015    bad_type
+    2026-12-02  T000018    bad_type
+    2026-12-05  null       missing_value
+    2026-12-05  T000065    negative_total
+    2026-12-05  T000068    negative_total
+    2026-12-05  T000070    unknown_status
+  El día 4 no entra: trae una columna `tip` que nadie ha explicado.

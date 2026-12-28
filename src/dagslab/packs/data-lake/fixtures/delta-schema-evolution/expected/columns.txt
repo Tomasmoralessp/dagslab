@@ -1,0 +1,6 @@
+business_date date
+location_id string
+status string
+ticket_id string
+total decimal(10,2)
+updated_at timestamp

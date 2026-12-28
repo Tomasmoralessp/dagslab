@@ -19,7 +19,7 @@ class LoadError(Exception):
 @dataclass
 class LoadedMission:
     mission: Mission
-    pack: "Pack"
+    pack: Pack
     source: Path
 
     @property
@@ -58,7 +58,7 @@ def _load_yaml(path: Path) -> dict:
     try:
         data = yaml.safe_load(path.read_text())
     except yaml.YAMLError as e:
-        raise LoadError(f"{path}: invalid YAML: {e}")
+        raise LoadError(f"{path}: invalid YAML: {e}") from e
     if not isinstance(data, dict):
         raise LoadError(f"{path}: expected a mapping")
     return data
@@ -71,7 +71,7 @@ def load_pack(root: Path) -> Pack:
     try:
         manifest = PackManifest(**_load_yaml(mpath))
     except ValidationError as e:
-        raise LoadError(f"{mpath}: {e}")
+        raise LoadError(f"{mpath}: {e}") from e
     pack = Pack(root, manifest)
     tracks = {t.id for t in manifest.tracks}
     seen: set[str] = set()

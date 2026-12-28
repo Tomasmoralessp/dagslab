@@ -11,6 +11,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 class DockerError(RuntimeError):
@@ -34,7 +35,7 @@ def run(cmd: list[str], cwd: Path | None = None, stdin: str | None = None,
         p = subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True,
                            timeout=timeout)
     except FileNotFoundError:
-        raise DockerError(f"command not found: {cmd[0]}")
+        raise DockerError(f"command not found: {cmd[0]}") from None
     except subprocess.TimeoutExpired:
         return Proc(124, "", f"timeout after {timeout}s: {' '.join(cmd)}")
     return Proc(p.returncode, p.stdout, p.stderr)
@@ -60,7 +61,8 @@ class Compose:
             if not p.ok:
                 raise DockerError(p.err.strip() or p.out.strip())
             self._config = json.loads(p.out)
-        return self._config
+        config: dict = self._config or {}
+        return config
 
     def ps(self) -> list[dict]:
         p = self.cmd("ps", "--all", "--format", "json", timeout=60)
@@ -70,7 +72,8 @@ class Compose:
         if not text:
             return []
         if text.startswith("["):
-            return json.loads(text)
+            containers: list[dict] = json.loads(text)
+            return containers
         return [json.loads(line) for line in text.splitlines() if line.strip()]
 
     def exec(self, *args: str, stdin: str | None = None, service: str | None = None,
@@ -81,14 +84,14 @@ class Compose:
     def airflow(self, *args: str, timeout: int = 600) -> Proc:
         return self.exec("airflow", *args, timeout=timeout)
 
-    def airflow_json(self, *args: str, timeout: int = 120):
+    def airflow_json(self, *args: str, timeout: int = 120) -> Any:
         p = self.airflow(*args, "-o", "json", timeout=timeout)
         if not p.ok:
             raise DockerError((p.err or p.out).strip()[-800:])
         return parse_json_tail(p.out)
 
 
-def parse_json_tail(text: str):
+def parse_json_tail(text: str) -> Any:
     """Airflow prints log lines (which may contain brackets) before the JSON document:
     try each line that opens a JSON value, from the last one up."""
     lines = text.splitlines()

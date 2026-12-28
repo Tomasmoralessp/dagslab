@@ -1,0 +1,99 @@
+{
+ "metadata": {
+  "dbt_schema_version": "https://schemas.getdbt.com/dbt/run-results/v6.json",
+  "dbt_version": "1.12.8"
+ },
+ "results": [
+  {
+   "unique_id": "model.shop.stg_orders",
+   "status": "success",
+   "message": "OK",
+   "failures": null,
+   "execution_time": 0.04096508026123047
+  },
+  {
+   "unique_id": "seed.shop.raw_orders",
+   "status": "success",
+   "message": "INSERT 3",
+   "failures": null,
+   "execution_time": 0.02841806411743164
+  },
+  {
+   "unique_id": "unit_test.shop.dim_customers.test_customers_are_unique",
+   "status": "pass",
+   "message": null,
+   "failures": 0,
+   "execution_time": 0.06946277618408203
+  },
+  {
+   "unique_id": "model.shop.dim_customers",
+   "status": "success",
+   "message": "OK 3",
+   "failures": null,
+   "execution_time": 0.07587599754333496
+  },
+  {
+   "unique_id": "model.shop.fct_orders",
+   "status": "success",
+   "message": "OK 3",
+   "failures": null,
+   "execution_time": 0.02370142936706543
+  },
+  {
+   "unique_id": "test.shop.not_null_dim_customers_customer_id.dd91cd1c8d",
+   "status": "pass",
+   "message": null,
+   "failures": 0,
+   "execution_time": 0.02020263671875
+  },
+  {
+   "unique_id": "test.shop.unique_dim_customers_customer_id.15c9f1e2fd",
+   "status": "pass",
+   "message": null,
+   "failures": 0,
+   "execution_time": 0.011523246765136719
+  },
+  {
+   "unique_id": "test.shop.relationships_fct_orders_customer_id__customer_id__ref_dim_customers_.d5636051d4",
+   "status": "pass",
+   "message": null,
+   "failures": 0,
+   "execution_time": 0.014958381652832031
+  },
+  {
+   "unique_id": "test.shop.unique_fct_orders_order_id.523ddb6ce5",
+   "status": "fail",
+   "message": "Got 1 result, configured to fail if != 0",
+   "failures": 1,
+   "execution_time": 0.010800838470458984
+  },
+  {
+   "unique_id": "snapshot.shop.customers_snapshot",
+   "status": "success",
+   "message": "OK 3",
+   "failures": null,
+   "execution_time": 0.04021310806274414
+  },
+  {
+   "unique_id": "model.shop.customer_totals.v1",
+   "status": "skipped",
+   "message": null,
+   "failures": null,
+   "execution_time": 0
+  },
+  {
+   "unique_id": "model.shop.customer_totals.v2",
+   "status": "skipped",
+   "message": null,
+   "failures": null,
+   "execution_time": 0
+  },
+  {
+   "unique_id": "model.shop.totals_report",
+   "status": "skipped",
+   "message": null,
+   "failures": null,
+   "execution_time": 0
+  }
+ ]
+}

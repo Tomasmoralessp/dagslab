@@ -1,0 +1,91 @@
+# Reference solutions against real stacks: slow, so apart from ci.yml.
+name: Validate missions
+
+on:
+  workflow_dispatch:
+    inputs:
+      pack:
+        description: Pack to validate
+        type: choice
+        options: [all, core, data-transform, data-lake]
+        default: all
+      runner:
+        description: Architecture (arm64 is what an Apple Silicon Mac runs)
+        type: choice
+        options: [ubuntu-24.04-arm, ubuntu-24.04]
+        default: ubuntu-24.04-arm
+  schedule:
+    - cron: "23 3 * * *"
+  pull_request:
+    paths:
+      - src/dagslab/packs/**
+      - src/dagslab/checks/**
+      - src/dagslab/datasets/**
+      - src/dagslab/loader.py
+      - src/dagslab/models.py
+      - src/dagslab/runner.py
+      - src/dagslab/validation.py
+      - .github/workflows/validate.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: ${{ matrix.pack }}
+    # Standard arm64 runners are free for public repositories and have Docker with Compose
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        pack: ${{ fromJSON((inputs.pack || 'all') == 'all' && '["core", "data-transform", "data-lake"]' || format('["{0}"]', inputs.pack)) }}
+    env:
+      DAGSLAB_DATA_DIR: ${{ github.workspace }}/.data
+      COLUMNS: "140"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: pip install -e .
+      - run: docker version && docker compose version
+      - name: Validate
+        shell: bash  # with pipefail
+        run: |
+          mkdir -p logs
+          # --keep: the last stack stays up, so that its logs can be collected
+          dagslab validate --pack '${{ matrix.pack }}' --keep 2>&1 | tee logs/validate.log
+      - name: Collect container logs
+        if: ${{ failure() || cancelled() }}
+        run: |
+          mkdir -p logs
+          docker ps -a > logs/containers.txt
+          df -h / > logs/disk.txt
+          docker ps -aq --filter name=dagslab-validate- | while read -r id; do
+            name=$(docker inspect --format '{{.Name}}' "$id")
+            docker logs "$id" > "logs/${name#/}.log" 2>&1 || true
+          done
+          for dir in /tmp/dagslab-validate-*/*/logs; do
+            [ -d "$dir" ] || continue
+            tar czf "logs/airflow-$(basename "$(dirname "$dir")").tar.gz" -C "$dir" . || true
+          done
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() || cancelled() }}
+        with:
+          name: validate-${{ matrix.pack }}-${{ runner.arch }}
+          path: logs
+          retention-days: 7

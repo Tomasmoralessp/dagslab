@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77.0"]  # first with SPDX license strings
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "dagslab"
 version = "0.1.0"
 description = "Learn Apache Airflow 3 by building complete pipelines, checked in your own Docker stack"
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "typer>=0.12",
@@ -17,7 +18,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = [
+    "pytest>=8.0",
+    "ruff==0.17.8",
+    "mypy==2.5.0",
+    "types-PyYAML>=6.0",
+]
 
 [project.scripts]
 dagslab = "dagslab.cli:app"
@@ -26,7 +32,63 @@ dagslab = "dagslab.cli:app"
 where = ["src"]
 
 [tool.setuptools.package-data]
-dagslab = ["packs/**/*", "lessons/*.md", "checks/inspector.py"]
+# "*" does not match dotfiles, and packs need them (.gitignore, .dockerignore, .streamlit/...)
+dagslab = [
+    "packs/**/*",
+    "packs/**/.*",
+    "packs/**/.*/**/*",
+    "lessons/*.md",
+    "checks/inspector.py",
+]
+
+[tool.setuptools.exclude-package-data]
+dagslab = ["packs/**/__pycache__/*", "packs/**/*.pyc", "packs/**/.DS_Store"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = [
+    "src/dagslab/packs/*/fixtures",  # broken on purpose, or run in other containers
+]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",    # import order
+    "B",    # likely bugs
+    "BLE",  # blind except
+    "C4",   # comprehensions
+    "UP",   # modern syntax
+    "SIM",  # simplifications
+    "RUF100",  # unused noqa
+]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 110  # aim for 100, a Spanish message may go a bit further
+
+[tool.ruff.lint.isort]
+# `shop` is the learner's own package in the reference solutions
+known-first-party = ["dagslab", "shop"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["typer.Argument", "typer.Option"]
+
+[tool.mypy]
+python_version = "3.11"
+packages = ["dagslab"]
+mypy_path = "src"
+plugins = ["pydantic.mypy"]
+# Packs hold learner-facing code for other containers; inspector.py runs inside Airflow
+exclude = ['/packs/', '/checks/inspector\.py$']
+check_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_defs = true
+no_implicit_reexport = true
+strict_equality = true
+warn_redundant_casts = true
+warn_return_any = true
+warn_unreachable = true
+warn_unused_ignores = true

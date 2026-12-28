@@ -5,6 +5,7 @@
 </p>
 
 You write everything a real Airflow project needs:
+
 - the `docker-compose.yaml`, the `Dockerfile` and its pinned dependencies;
 - the DAGs, in TaskFlow;
 - your own hooks, operators, sensors and triggers;
@@ -28,6 +29,7 @@ dagslab doctor
 ```
 
 Requirements:
+
 - Docker with Compose v2 (Docker Desktop or OrbStack), with at least 8 GB of memory;
 - Python 3.11+.
 
@@ -62,21 +64,22 @@ prove idempotency.
 
 ### Commands
 
-| Command | What it does |
-|---|---|
-| `dagslab` | where you are and what comes next |
-| `dagslab list` | the curriculum: packs, tracks and missions, with your progress |
-| `dagslab start <id>` | prepare the mission's folder and data, and make it current |
-| `dagslab show [id]` | goal, rules, steps or acceptance criteria |
-| `dagslab check [id]` | run the checks against your folder and your running stack |
-| `dagslab hint [id]` | reveal the next of three hints |
-| `dagslab learn [topic]` | lessons (`airflow-stack`, `taskflow`, `data-intervals`) |
-| `dagslab solution [id]` | the reference solution (asks first, marks the mission assisted) |
-| `dagslab doctor` | environment check |
+| Command                            | What it does                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------- |
+| `dagslab`                          | where you are and what comes next                                                     |
+| `dagslab list`                     | the curriculum: packs, tracks and missions, with your progress                        |
+| `dagslab start <id>`               | prepare the mission's folder and data, and make it current                            |
+| `dagslab show [id]`                | goal, rules, steps or acceptance criteria                                             |
+| `dagslab check [id]`               | run the checks against your folder and your running stack                             |
+| `dagslab hint [id]`                | reveal the next of three hints                                                        |
+| `dagslab learn [topic]`            | lessons (`airflow-stack`, `taskflow`, `data-intervals`)                               |
+| `dagslab solution [id]`            | the reference solution (asks first, marks the mission assisted)                       |
+| `dagslab doctor`                   | environment check                                                                     |
 | `dagslab pack init/install/remove` | create a pack, install one from a folder or a git URL (private repos work), remove it |
-| `dagslab validate` | for authors: run every reference solution through its checks |
+| `dagslab validate`                 | for authors: run every reference solution through its checks                          |
 
 Your work lives in `~/dagslab-work/`:
+
 - `lab/` is the stack you write in the first mission, reused by the ramp;
 - `projects/<id>/` holds full projects, each with its own stack.
 
@@ -85,6 +88,7 @@ Progress is kept in `~/.local/share/dagslab/progress.json`.
 ## Curriculum
 
 Missions come in four kinds:
+
 - **guided**: numbered steps, each checked;
 - **semi-guided**: goal + acceptance criteria;
 - **free**: a brief and an output contract;
@@ -95,19 +99,20 @@ Each new tool is introduced with a lesson, then a small kata, then a project.
 Available now, 9 `core` missions, each validated with its reference solution against a real
 Airflow 3.4.1 stack:
 
-| Mission | You practise |
-|---|---|
+| Mission              | You practise                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `stack-from-scratch` | a LocalExecutor stack written by hand: services, YAML anchors, healthchecks, startup order, secrets in `.env`, an image built with the 3.4.1 constraints file |
-| `first-taskflow` | a 3-task TaskFlow ETL, data passed through XCom, checked against hidden data |
-| `daily-partitions` | data intervals (`CronDataIntervalTimetable`), idempotent partitioned writes, a backfill |
-| `taskflow-patterns` | dynamic task mapping, `multiple_outputs`, `@task.branch`, `@task.short_circuit`, trigger rules |
-| `postgres-warehouse` | a Postgres warehouse service, a connection from `.env`, `SQLExecuteQueryOperator` with `.sql` files, `PostgresHook`, atomic and idempotent loads |
-| `assets-pipeline` | producer and consumer DAGs linked by an `Asset`, DuckDB and Parquet |
-| `shop-api` | your own hook and operator against a mock API with auth, pagination and random 503s |
-| `deferrable-sensor` | your own trigger and deferrable sensor, checked to really defer |
-| `dag-testing` | a pytest suite for DAGs and components; dagslab breaks your code and your tests must notice |
+| `first-taskflow`     | a 3-task TaskFlow ETL, data passed through XCom, checked against hidden data                                                                                  |
+| `daily-partitions`   | data intervals (`CronDataIntervalTimetable`), idempotent partitioned writes, a backfill                                                                       |
+| `taskflow-patterns`  | dynamic task mapping, `multiple_outputs`, `@task.branch`, `@task.short_circuit`, trigger rules                                                                |
+| `postgres-warehouse` | a Postgres warehouse service, a connection from `.env`, `SQLExecuteQueryOperator` with `.sql` files, `PostgresHook`, atomic and idempotent loads              |
+| `assets-pipeline`    | producer and consumer DAGs linked by an `Asset`, DuckDB and Parquet                                                                                           |
+| `shop-api`           | your own hook and operator against a mock API with auth, pagination and random 503s                                                                           |
+| `deferrable-sensor`  | your own trigger and deferrable sensor, checked to really defer                                                                                               |
+| `dag-testing`        | a pytest suite for DAGs and components; dagslab breaks your code and your tests must notice                                                                   |
 
 Planned (see [docs/DESIGN.md](docs/DESIGN.md)):
+
 - **`core`** (rest): more connectors, timetables, listeners, clean DAGs, incidents, the
   closing capstones.
 - **`data-transform`**: DuckDB, dbt, data quality.
@@ -132,6 +137,7 @@ dagslab validate          # every reference solution through its checks, in a th
 ```
 
 A mission is one YAML file, plus:
+
 - `packs/<pack>/missions/<n>-<track>/<id>.yaml`: the mission;
 - `packs/<pack>/solutions/<id>/`: its reference solution;
 - `packs/<pack>/fixtures/<id>/`: starting files, hidden variants and expected outputs.

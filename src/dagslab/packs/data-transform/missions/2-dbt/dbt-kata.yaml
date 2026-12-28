@@ -1,0 +1,191 @@
+schema_version: 1
+id: dbt-kata
+title: 'Kata: dbt solo, de la fuente al mart'
+level: 2
+track: dbt
+guidance: guided
+minutes: 75
+workspace: project
+lesson: dbt
+goal: |
+  Monta un proyecto de dbt mínimo pero completo sobre DuckDB, sin Airflow: una fuente, la
+  capa de staging, un mart y los tests que avisan cuando los datos o el SQL están mal. Es
+  el mismo flujo que usarás después con Postgres y desde Airflow.
+rules:
+  - "Todo el proyecto de dbt vive en dbt/. Se ejecuta con `docker compose exec dbt dbt build`."
+  - "Solo los modelos de staging leen de la fuente, con source(). El mart lee de staging, con
+    ref(). Ninguno escribe el nombre de una tabla a mano."
+  - "Los importes son DECIMAL."
+  - "Un test que nunca falla no sirve: dagslab estropea los datos y el SQL a propósito, y
+    `dbt build` tiene que darse cuenta."
+steps:
+  - title: Un contenedor con dbt
+    explain: |
+      Escribe requirements.txt (dbt-core==1.12.8, dbt-duckdb==1.12.0 y duckdb==2.0.1), un Dockerfile
+      desde python:3.13-slim con WORKDIR en /work/dbt, y docker-compose.yaml con un servicio
+      `dbt` que monta `.` en /work, se queda vivo (`sleep infinity`) y corre con
+      `user: "${AIRFLOW_UID}:0"` (AIRFLOW_UID va en .env, con el resultado de `id -u`).
+      Después, los dos ficheros que dbt necesita, en dbt/:
+      - dbt_project.yml: el proyecto se llama `billing`. Los modelos de models/staging son vistas
+        y los de models/marts son tablas;
+      - profiles.yml: perfil `billing`, tipo duckdb, sobre /work/data/billing.duckdb.
+      `docker compose exec dbt dbt parse` comprueba que todo se lee bien.
+    checks:
+      - {type: requirements_pinned}
+      - {type: compose_valid}
+      - {type: compose_services, services: [dbt]}
+      - {type: compose_volume, target: /work, services: [dbt]}
+      - {type: services_healthy, services: [dbt], title: el contenedor dbt está arriba}
+      - {type: file_exists, path: dbt/dbt_project.yml}
+      - {type: file_exists, path: dbt/profiles.yml}
+      - {type: command_ok, service: dbt, command: "cd /work/dbt && dbt parse",
+         title: "`dbt parse` acaba bien"}
+  - title: Fuente y staging
+    explain: |
+      Declara en un YAML de models/staging la fuente `pos` con tres tablas: tickets, ticket_lines
+      y products. Son ficheros CSV de /work/data/input. dbt-duckdb los lee si pones
+      `external_location` en el meta de la fuente (mira la lectura).
+      Un modelo de staging por tabla: limpia nombres y tipos, sin joins ni filtros. Columnas mínimas:
+        stg_tickets        ticket_id, location_id, business_date (DATE), status, total (DECIMAL)
+        stg_ticket_lines   line_id, ticket_id, product_id, quantity (INTEGER), line_total (DECIMAL)
+        stg_products       product_id, product_name, category
+    checks:
+      - {type: command_ok, service: dbt, command: "cd /work/dbt && dbt build",
+         title: "`dbt build` acaba bien"}
+      - {type: dbt_model, model: stg_tickets, materialized: view, depends_on: [tickets]}
+      - {type: dbt_model, model: stg_ticket_lines, materialized: view, depends_on: [ticket_lines]}
+      - {type: dbt_model, model: stg_products, materialized: view, depends_on: [products]}
+      - type: duckdb_assert
+        title: staging tiene los tipos pedidos
+        service: dbt
+        database: /work/data/billing.duckdb
+        query: |
+          select string_agg(column_name || ' ' || split_part(data_type, '(', 1), ', ' order by column_name)
+          from information_schema.columns
+          where (table_name, column_name) in (('stg_tickets', 'business_date'), ('stg_tickets', 'total'),
+            ('stg_ticket_lines', 'quantity'), ('stg_ticket_lines', 'line_total'))
+        expect: business_date DATE, line_total DECIMAL, quantity INTEGER, total DECIMAL
+  - title: El mart
+    explain: |
+      models/marts/product_sales.sql: una fila por día y producto con ventas pagadas
+      (status = 'paid'), con estas columnas:
+        business_date, product_id, product_name, category, quantity, revenue
+      quantity suma las unidades y revenue suma line_total. Es una tabla y lee de los tres modelos de staging
+      con ref().
+    checks:
+      - {type: command_ok, service: dbt, command: "cd /work/dbt && dbt build",
+         title: "`dbt build` acaba bien"}
+      - type: dbt_model
+        model: product_sales
+        materialized: table
+        depends_on: [stg_tickets, stg_ticket_lines, stg_products]
+      - type: command_output
+        title: product_sales es correcto
+        service: dbt
+        command: cd /work/dbt && dbt build && python /work/data/.dagslab/dump.py
+        input: {checks/dump.py: data/.dagslab/dump.py}
+        expect: {data/.dagslab/product_sales.csv: expected/product_sales.csv}
+  - title: Tests genéricos
+    explain: |
+      En el YAML de staging, con `data_tests`:
+      - ticket_id de stg_tickets es unique y not_null;
+      - line_id de stg_ticket_lines es unique y not_null;
+      - ticket_id de stg_ticket_lines existe en stg_tickets (relationships).
+      dagslab repite un ticket y añade una línea sin ticket: `dbt build` tiene que fallar.
+    checks:
+      - {type: command_ok, service: dbt, command: "cd /work/dbt && dbt build",
+         title: "`dbt build` pasa con tus datos"}
+      - {type: dbt_model, model: stg_tickets, tests: [unique, not_null],
+         title: stg_tickets tiene sus tests}
+      - {type: dbt_model, model: stg_ticket_lines, tests: [unique, not_null, relationships],
+         title: stg_ticket_lines tiene sus tests}
+      - type: tests_catch
+        label: un ticket repetido
+        service: dbt
+        command: cd /work/dbt && dbt build
+        swap: {broken/tickets_repeated.csv: data/input/tickets.csv}
+      - type: tests_catch
+        label: una línea sin ticket
+        service: dbt
+        command: cd /work/dbt && dbt build
+        swap: {broken/ticket_lines_orphan.csv: data/input/ticket_lines.csv}
+  - title: Un test singular y un test unitario
+    explain: |
+      Los genéricos no conocen tu negocio. Añade dos:
+      - singular, un .sql en dbt/tests/: devuelve los tickets cuyo total no es la suma de sus
+        líneas. Si devuelve filas, falla;
+      - unitario, en `unit_tests` de un YAML: con unas pocas filas inventadas, comprueba que
+        product_sales no cuenta un ticket `void`.
+      El singular vigila los datos de cada día. El unitario vigila tu SQL aunque hoy no haya
+      ningún ticket anulado.
+    checks:
+      - {type: command_ok, service: dbt, command: "cd /work/dbt && dbt build",
+         title: "`dbt build` pasa con tus datos"}
+      - {type: dbt_results, nodes: [product_sales], min_tests: 7,
+         title: se han ejecutado los modelos y al menos 7 tests}
+      - type: tests_catch
+        label: un ticket cuyo total no cuadra con sus líneas
+        service: dbt
+        command: cd /work/dbt && dbt build
+        swap: {broken/tickets_wrong_total.csv: data/input/tickets.csv}
+      - type: tests_catch
+        label: un mart que cuenta tickets anulados
+        service: dbt
+        command: cd /work/dbt && dbt build
+        swap: {broken/product_sales.sql: dbt/models/marts/product_sales.sql}
+  - title: Aguanta otros datos
+    explain: |
+      dagslab cambia los tres CSV por los de otros días y otros locales, ejecuta `dbt build` dos
+      veces y compara el mart.
+    checks:
+      - type: command_output
+        title: correcto con otros datos y al repetirlo
+        service: dbt
+        command: cd /work/dbt && dbt build && python /work/data/.dagslab/dump.py
+        twice: true
+        input:
+          checks/dump.py: data/.dagslab/dump.py
+          variants/tickets.csv: data/input/tickets.csv
+          variants/ticket_lines.csv: data/input/ticket_lines.csv
+          variants/products.csv: data/input/products.csv
+        expect: {data/.dagslab/product_sales.csv: expected/variant_product_sales.csv}
+hints:
+  - |
+    Construye de abajo arriba y ejecuta tras cada fichero. `dbt build --select stg_tickets` solo hace un
+    modelo con sus tests. Cuando algo falle, el SQL que se ha ejecutado de verdad está en
+    target/compiled y target/run.
+  - |
+    Herramientas: `{{ source('pos', 'tickets') }}`, `{{ ref('stg_tickets') }}`, `+materialized` por
+    carpeta en dbt_project.yml, `config: {meta: {external_location: ...}}` con `{name}` como nombre de la tabla,
+    `data_tests` con `arguments` y `unit_tests` con `given` y `expect`. `dbt show --select <modelo>` enseña
+    unas filas.
+  - |
+    Esqueleto:
+      dbt/
+        dbt_project.yml   profiles.yml
+        models/staging/   sources.yml  stg_tickets.sql  stg_ticket_lines.sql  stg_products.sql  staging.yml
+        models/marts/     product_sales.sql  marts.yml
+        tests/            <un test singular>.sql
+      # marts.yml
+      unit_tests:
+        - name: ...
+          model: product_sales
+          given:
+            - input: ref('stg_tickets')
+              rows: [...]
+          expect:
+            rows: [...]
+reading:
+  - title: "dbt: sources"
+    url: https://docs.getdbt.com/docs/build/sources
+  - title: "dbt: data tests"
+    url: https://docs.getdbt.com/docs/build/data-tests
+  - title: "dbt: unit tests"
+    url: https://docs.getdbt.com/docs/build/unit-tests
+  - title: "dbt-duckdb: leer ficheros como fuentes"
+    url: https://github.com/duckdb/dbt-duckdb#reading-from-external-files
+expected: |
+  docker compose exec dbt dbt build
+    Completed successfully
+  docker compose exec dbt dbt show --select product_sales
+    business_date  product_id  product_name  category  quantity  revenue

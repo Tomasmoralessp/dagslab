@@ -1,0 +1,7 @@
+billing:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: /work/data/billing.duckdb
+      threads: 1

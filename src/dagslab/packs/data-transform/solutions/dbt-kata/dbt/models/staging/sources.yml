@@ -1,0 +1,10 @@
+sources:
+  - name: pos
+    description: Daily export of the restaurants' point of sale, as CSV files.
+    config:
+      meta:
+        external_location: "read_csv('/work/data/input/{name}.csv', header = true, all_varchar = true)"
+    tables:
+      - name: tickets
+      - name: ticket_lines
+      - name: products

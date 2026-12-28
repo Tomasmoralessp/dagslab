@@ -1,0 +1,25 @@
+models:
+  - name: product_sales
+    description: Paid sales per day and product.
+    columns:
+      - name: product_id
+        data_tests: [not_null]
+
+unit_tests:
+  - name: void_tickets_do_not_count
+    model: product_sales
+    given:
+      - input: ref('stg_tickets')
+        rows:
+          - {ticket_id: T1, business_date: 2026-12-01, status: paid}
+          - {ticket_id: T2, business_date: 2026-12-01, status: void}
+      - input: ref('stg_ticket_lines')
+        rows:
+          - {ticket_id: T1, product_id: P1, quantity: 2, line_total: 3.00}
+          - {ticket_id: T2, product_id: P1, quantity: 1, line_total: 1.50}
+      - input: ref('stg_products')
+        rows:
+          - {product_id: P1, product_name: Espresso, category: drinks}
+    expect:
+      rows:
+        - {business_date: 2026-12-01, product_id: P1, quantity: 2, revenue: 3.00}

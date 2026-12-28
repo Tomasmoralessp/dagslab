@@ -1,0 +1,184 @@
+schema_version: 1
+id: backfill-duplicates
+title: 'Incidente: el backfill que multiplicó las ventas'
+level: 3
+track: incidents
+guidance: incident
+minutes: 90
+workspace: project
+lesson: debugging-pipelines
+goal: |
+  Te escriben por el canal de datos:
+
+    «Hola. El proveedor del TPV nos reenvió corregidos los ficheros del 3, el 4 y el 5 de
+    diciembre, porque algunos tickets habían salido con el total a medias. Los dejé en
+    data/landing/tickets/ y lancé un backfill de esos tres días. Terminó todo en verde.
+
+    Ahora el panel dice que el día 3 vendimos cuatro veces lo normal, el 4 el triple y el 5
+    el doble. ¿No era seguro repetir un run? No he tocado nada más.
+
+    Ojo si vas a borrar: el día 2 se cayó la caja de un local, el día 4 la de otro, y esos
+    tickets los metió administración a mano (source = 'manual'). No están en ningún fichero.
+    Y los ficheros del 1 y el 2 ya no los tenemos, el landing solo guarda cinco días.»
+
+  El DAG es `daily_revenue`. Averigua de dónde salen las filas de más, arregla el DAG para que
+  repetir un día sea seguro, y deja las tablas bien sin perder ni un ticket bueno.
+
+  Para llegar al estado del incidente, en la carpeta del proyecto:
+
+    mkdir -p logs plugins
+    cp env.example .env        # en Linux, pon en AIRFLOW_UID lo que diga `id -u`
+    docker compose up -d --build --wait
+    bash reproduce.sh          # lanza el backfill del 3 al 5
+
+  El warehouse se mira con:
+
+    docker compose exec warehouse psql -U billing -d billing
+rules:
+- 'mart.daily_revenue acaba con una fila por día y local, del 1 al 7 de diciembre: tickets pagados
+  (tickets) e importe (revenue). Los tickets metidos a mano también cuentan.'
+- 'staging.tickets acaba con cada ticket una sola vez, y del 3 al 5 con la versión corregida del
+  fichero reenviado. Los seis tickets con source = ''manual'' siguen ahí.'
+- 'El run del día D carga data/landing/tickets/D.csv y rehace el día D, se ejecute cuando se ejecute
+  y las veces que se ejecute. dagslab lo prueba con `airflow dags test`: repite el 2026-12-04, y
+  carga dos veces un fichero del 2026-12-08 y después una versión corregida de ese mismo día.'
+- 'Prevención: la propia base de datos impide repetir ticket_id en staging.tickets y repetir la
+  pareja (business_date, location_id) en mart.daily_revenue. Los scripts de warehouse/init solo
+  se ejecutan al crear el volumen, así que cambia también las tablas que ya existen.'
+- 'No vale empezar de cero con `down -v`: en producción no podrías.'
+criteria:
+- type: compose_valid
+- type: services_healthy
+  services: [warehouse, airflow-scheduler, airflow-dag-processor]
+- type: sql_assert
+  title: el panel vuelve a cuadrar, del 1 al 7 de diciembre
+  service: warehouse
+  user: billing
+  db: billing
+  query: &mart_week select string_agg(d, ';' order by d) from (select business_date||','||sum(tickets)||','||to_char(sum(revenue),'FM999990.00')
+    as d from mart.daily_revenue where business_date between '2026-12-01' and '2026-12-07' group
+    by business_date) t
+  expect: &mart_expect '2026-12-01,33,2365.70;2026-12-02,37,1985.75;2026-12-03,24,1062.30;2026-12-04,38,2006.85;2026-12-05,33,1530.50;2026-12-06,31,1487.10;2026-12-07,34,1779.80'
+  explain: |-
+    mart.daily_revenue no cuadra con los tickets pagados de cada día. Mira cuántas filas hay por
+    día y local, y de qué días son las filas que añade cada run. Si las cuentas salen casi bien,
+    comprueba que usas la versión corregida del 3 al 5 y que cuentan los tickets manuales.
+- type: sql_assert
+  title: los tickets metidos a mano siguen en staging
+  service: warehouse
+  user: billing
+  db: billing
+  query: &manual select count(*)||','||count(distinct ticket_id)||','||coalesce(sum(total),0) from
+    staging.tickets where source='manual'
+  expect: &manual_expect '6,6,273.70'
+  explain: |-
+    los seis tickets con source = 'manual' (días 2 y 4) no están como estaban. No salen de ningún
+    fichero, así que ni la limpieza ni la recarga de un día pueden borrarlos. Si los has perdido, están
+    en warehouse/init/02_history.sql, que aquí hace de copia de seguridad.
+- type: sql_assert
+  title: cada ticket está una vez en staging, con su última versión
+  service: warehouse
+  user: billing
+  db: billing
+  query: select string_agg(d, ';' order by d) from (select business_date||','||count(*)||','||to_char(sum(total),'FM999990.00')
+    as d from staging.tickets where business_date between '2026-12-01' and '2026-12-07' group by
+    business_date) t
+  expect: '2026-12-01,35,2442.50;2026-12-02,40,2053.15;2026-12-03,30,1448.80;2026-12-04,42,2116.65;2026-12-05,38,1665.10;2026-12-06,35,1716.60;2026-12-07,37,1862.70'
+  explain: |-
+    staging.tickets tiene tickets repetidos, perdidos o con la versión vieja. Del 3 al 5 vale la
+    fila del fichero reenviado (updated_at más reciente). El resto de días no se toca.
+- type: sql_assert
+  title: la base de datos no admite duplicados
+  service: warehouse
+  user: billing
+  db: billing
+  query: |-
+    select string_agg(t, ';' order by t) from (
+      select distinct i.indrelid::regclass::text||':'||(
+        select string_agg(a.attname, ',' order by a.attname) from pg_attribute a
+        where a.attrelid = i.indrelid and a.attnum = any(i.indkey)) as t
+      from pg_index i
+      where i.indisunique and i.indpred is null
+        and i.indrelid in ('staging.tickets'::regclass, 'mart.daily_revenue'::regclass)) u
+    where t in ('staging.tickets:ticket_id', 'mart.daily_revenue:business_date,location_id')
+  expect: 'mart.daily_revenue:business_date,location_id;staging.tickets:ticket_id'
+  explain: |-
+    falta una clave primaria o una restricción única: en staging.tickets sobre ticket_id y en
+    mart.daily_revenue sobre (business_date, location_id). Añádelas con alter table.
+- type: dag_no_import_errors
+- type: dag_output
+  title: cargar un día nuevo dos veces funciona
+  dag_id: daily_revenue
+  dates: ['2026-12-08']
+  twice: true
+  input:
+    variants/2026-12-08-first.csv: data/landing/tickets/2026-12-08.csv
+- type: dag_output
+  title: el mismo día, reenviado con correcciones, también se carga
+  dag_id: daily_revenue
+  dates: ['2026-12-08']
+  input:
+    variants/2026-12-08-resent.csv: data/landing/tickets/2026-12-08.csv
+- type: sql_assert
+  title: ese día queda con los datos corregidos y sin repetir
+  service: warehouse
+  user: billing
+  db: billing
+  query: select (select count(*)||','||sum(total) from staging.tickets where business_date='2026-12-08')||'|'||(select
+    string_agg(location_id||','||tickets||','||to_char(revenue,'FM999990.00'), ';' order by location_id,
+    tickets) from mart.daily_revenue where business_date='2026-12-08')
+  expect: '36,1485.30|L01,9,300.20;L02,10,395.90;L03,14,523.00'
+  explain: |-
+    tras cargar el 2026-12-08 dos veces y luego su versión corregida, staging o el mart no
+    coinciden con el último fichero. Un run tiene que reemplazar su día, no añadir ni ignorar lo nuevo.
+- type: dag_test
+  title: se puede repetir el run del 2026-12-04
+  dag_id: daily_revenue
+  date: '2026-12-04'
+- type: sql_assert
+  title: después de repetirlo, la semana sigue igual
+  service: warehouse
+  user: billing
+  db: billing
+  query: *mart_week
+  expect: *mart_expect
+  explain: |-
+    al repetir el run del 2026-12-04 ha cambiado mart.daily_revenue. Mira si el run escribe días que
+    no son el suyo, o si al recargar el día se pierden los tickets manuales.
+- type: sql_assert
+  title: y los tickets metidos a mano también siguen
+  service: warehouse
+  user: billing
+  db: billing
+  query: *manual
+  expect: *manual_expect
+  explain: repetir el run del 2026-12-04 borra los tickets con source = 'manual'. La recarga solo puede
+    reemplazar lo que viene del fichero.
+hints:
+- Separa las dos tablas. Mira primero cuántas veces aparece cada ticket_id en staging.tickets, y
+  luego cuántas filas por día y local hay en el mart. Fíjate en que el 3, el 4 y el 5 no están multiplicados
+  por el mismo número, porque eso es una pista sobre qué añade cada run.
+- |-
+  Pregúntate, en cada tarea, qué pasaría si este mismo run se ejecutase dentro de un mes. Busca
+  todo lo que dependa del reloj y todo lo que solo añada. Útil para mirar:
+    select business_date, source, loaded_at, count(*) from staging.tickets group by 1, 2, 3 order by 1, 3
+  Para limpiar, row_number() over (partition by ... order by ...) distingue la versión buena de las demás.
+  Prueba la limpieza entre begin y rollback antes de confirmarla.
+- |-
+  Esqueleto:
+    1. DAG: cada tarea reemplaza el día de su run, en una transacción, y solo lo que le pertenece
+    2. limpieza en SQL: begin, quitar las versiones viejas, añadir las claves, comprobar, commit
+    3. repetir el 3, el 4 y el 5: airflow backfill create ... --reprocess-behavior completed
+    4. comparar con lo que sabes que es cierto (los ficheros y los tickets manuales)
+reading:
+- title: 'Best practices: idempotencia y tareas'
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/best-practices.html
+- title: Backfill (3.4.1)
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/backfill.html
+- title: 'Postgres: funciones de ventana'
+  url: https://www.postgresql.org/docs/16/tutorial-window.html
+- title: 'Postgres: restricciones de unicidad'
+  url: https://www.postgresql.org/docs/16/ddl-constraints.html
+expected: |
+  select business_date, count(*), sum(tickets), sum(revenue) from mart.daily_revenue group by 1 order by 1
+  Siete días con tres filas cada uno. El día 3 baja a 24 tickets y 1062.30.

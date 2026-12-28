@@ -1,0 +1,186 @@
+schema_version: 1
+id: upstream-schema-change
+title: 'Incidente: todo en verde y las ventas a cero'
+level: 3
+track: incidents
+guidance: incident
+minutes: 90
+workspace: project
+lesson: debugging-pipelines
+goal: |
+  Correo de control de gestión, con copia a tu jefa:
+
+    «Buenos días. Según el panel, desde el 5 de diciembre no hemos facturado ni un euro. El
+    número de tickets sale normal, pero el importe es 0,00 en todos los locales. Hasta el
+    día 4 todo cuadra. En Airflow me dicen que está todo en verde y que no ha saltado ninguna
+    alerta. Necesito las cifras buenas antes del cierre, y saber cómo es posible que nadie
+    se haya enterado en tres días.»
+
+  El DAG es `daily_sales` y los ficheros del TPV están en data/landing/tickets/, uno por día.
+  Encuentra el origen, arregla el DAG para que esto no vuelva a pasar en silencio y rehaz los
+  días afectados.
+
+  Para llegar al estado del incidente, en la carpeta del proyecto:
+
+    mkdir -p logs plugins
+    cp env.example .env        # en Linux, pon en AIRFLOW_UID lo que diga `id -u`
+    docker compose up -d --build --wait
+    bash reproduce.sh          # ejecuta los runs del 1 al 7
+
+  El warehouse se mira con:
+
+    docker compose exec warehouse psql -U billing -d billing
+rules:
+- 'mart.daily_sales acaba con los siete días bien: tickets pagados (tickets) e importe (revenue)
+  por día y local.'
+- 'El DAG acepta las dos versiones de fichero que hay en data/landing/tickets/. Pueden volver a llegar
+  ficheros con el formato antiguo, porque los locales se actualizan poco a poco.'
+- 'El dato nuevo no se tira: staging.tickets gana una columna `channel` (text) con el valor del
+  fichero, y NULL si el fichero no lo trae. Los scripts de warehouse/init solo se ejecutan al crear
+  el volumen, así que añade la columna también a la tabla que ya existe.'
+- 'Si las columnas de un fichero no son exactamente las de una de las dos versiones (falta una,
+  sobra una o cambia un nombre, da igual el orden), el run acaba en failed con un error que diga
+  qué columnas ha encontrado, y no toca las tablas.'
+- 'El run del día D carga data/landing/tickets/D.csv y reemplaza ese día. dagslab lo prueba con
+  `airflow dags test` y ficheros de los días 2026-12-08 y 2026-12-09.'
+criteria:
+- type: compose_valid
+- type: services_healthy
+  services: [warehouse, airflow-scheduler, airflow-dag-processor]
+- type: sql_assert
+  title: las ventas del 1 al 7 de diciembre son las reales
+  service: warehouse
+  user: billing
+  db: billing
+  query: select string_agg(d, ';' order by d) from (select business_date||','||sum(tickets)||','||to_char(sum(revenue),'FM999990.00')
+    as d from mart.daily_sales where business_date between '2026-12-01' and '2026-12-07' group
+    by business_date) t
+  expect: '2026-12-01,31,1840.40;2026-12-02,32,1461.40;2026-12-03,34,2051.60;2026-12-04,33,1762.90;2026-12-05,42,2184.00;2026-12-06,32,1836.20;2026-12-07,28,1433.40'
+  explain: |-
+    mart.daily_sales no cuadra con los ficheros. Compara un fichero del día 4 con uno del día 5 y
+    sigue el importe hasta el mart. Cuando el DAG esté arreglado, vuelve a ejecutar los días malos
+    (sus runs están en success, así que hay que pedirlo a propósito).
+- type: sql_assert
+  title: staging.tickets guarda el canal de venta
+  service: warehouse
+  user: billing
+  db: billing
+  query: |-
+    select (select string_agg(c, ';' order by c) from (select channel||','||count(*) as c
+      from staging.tickets where business_date between '2026-12-05' and '2026-12-07' group by channel) t)
+      ||'|'||(select count(channel) from staging.tickets where business_date <= '2026-12-04')
+  expect: 'delivery,32;dine-in,33;takeaway,45|0'
+  explain: |-
+    staging.tickets.channel no coincide con los ficheros: del 5 al 7 lleva el valor del fichero, y
+    del 1 al 4 es NULL. Si la columna acaba de nacer, hay que volver a cargar los días que la traen.
+- type: dag_no_import_errors
+- type: dag_output
+  title: el DAG carga un fichero antiguo y uno nuevo, las veces que haga falta
+  dag_id: daily_sales
+  dates: ['2026-12-08', '2026-12-09']
+  twice: true
+  input:
+    variants/2026-12-08.csv: data/landing/tickets/2026-12-08.csv
+    variants/2026-12-09.csv: data/landing/tickets/2026-12-09.csv
+- type: sql_assert
+  title: los dos formatos llegan bien al mart
+  service: warehouse
+  user: billing
+  db: billing
+  query: &new_days select string_agg(d, ';' order by d) from (select to_char(business_date,'DD')||','||location_id||','||tickets||','||to_char(revenue,'FM999990.00')
+    as d from mart.daily_sales where business_date in ('2026-12-08', '2026-12-09')) t
+  expect: &new_days_expect '08,L01,13,713.30;08,L02,8,362.50;08,L03,16,835.90;09,L01,8,420.10;09,L02,11,541.30;09,L03,8,502.30'
+  explain: |-
+    con un fichero de formato antiguo (día 8) y otro de formato nuevo (día 9), mart.daily_sales no
+    coincide con los ficheros. El formato se decide mirando las columnas, no la fecha.
+- type: sql_assert
+  title: y el canal también
+  service: warehouse
+  user: billing
+  db: billing
+  query: |-
+    select string_agg(c, ';' order by c) from (select to_char(business_date,'DD')||','||coalesce(channel,'NULL')||','||count(*) as c
+      from staging.tickets where business_date in ('2026-12-08', '2026-12-09')
+      group by business_date, channel) t
+  expect: '08,NULL,40;09,delivery,8;09,dine-in,12;09,takeaway,11'
+  explain: staging.tickets.channel no coincide con los ficheros de prueba. NULL para el formato
+    antiguo (NULL de verdad, no una cadena vacía) y el valor del fichero para el nuevo.
+- type: command_ok
+  title: un formato desconocido hace fallar el run, y se entiende por qué
+  service: airflow-scheduler
+  timeout: 900
+  command:
+  - python
+  - -c
+  - |
+    import re, subprocess, sys
+    from pathlib import Path
+
+    DAY = "2026-12-08"
+    path = Path("/opt/airflow/data/landing/tickets") / (DAY + ".csv")
+    before = path.read_bytes() if path.exists() else None
+    row = {"ticket_id": "T990001", "location_id": "L01", "business_date": DAY, "status": "paid",
+           "updated_at": DAY + "T13:00:00Z"}
+    cases = [
+        ("el importe se llama amount_due", {**row, "amount_due": "10.00", "channel": "dine-in"},
+         "amount_due"),
+        ("es el formato nuevo más una columna discount",
+         {**row, "total_amount": "10.00", "channel": "dine-in", "discount": "2.00"}, "discount"),
+        ("es el formato antiguo sin la columna status",
+         {**{k: v for k, v in row.items() if k != "status"}, "total": "10.00"}, ""),
+    ]
+    try:
+        for what, data, evidence in cases:
+            path.write_text(",".join(data) + "\n" + ",".join(data.values()) + "\n")
+            p = subprocess.run(["airflow", "dags", "test", "daily_sales", DAY],
+                               capture_output=True, text=True)
+            log = p.stdout + p.stderr
+            m = re.search(r"DagRun Finished: .*?\bstate=(\w+)", log)
+            state = m.group(1) if m else ("failed" if p.returncode else "unknown")
+            if state != "failed":
+                sys.exit(f"un fichero en el que {what} acaba en {state}. Tiene que acabar en failed")
+            if evidence not in log:
+                errors = [ln for ln in log.splitlines() if "Error" in ln or "Exception" in ln]
+                sys.exit(f"un fichero en el que {what} hace fallar el run, pero el error no dice qué "
+                         f"columnas ha encontrado:\n" + "\n".join(errors[-3:]))
+    finally:
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(before)
+- type: sql_assert
+  title: y los datos que ya había de ese día no se tocan
+  service: warehouse
+  user: billing
+  db: billing
+  query: *new_days
+  expect: *new_days_expect
+  explain: un fichero con formato desconocido ha cambiado las tablas. Comprueba las columnas antes
+    de borrar o insertar nada.
+hints:
+- El verde solo dice que ninguna tarea lanzó una excepción. Sigue un ticket concreto del día 5 desde
+  el fichero hasta el mart, y apunta en qué paso su importe deja de ser el que era. Haz lo mismo
+  con uno del día 4.
+- |-
+  Mira qué hace el código cuando no encuentra lo que busca. Un valor por defecto en una columna obligatoria
+  convierte un error en un dato falso. `csv.DictReader(f).fieldnames` te da la cabecera
+  antes de leer ninguna fila, y `alter table ... add column if not exists` se puede repetir.
+- |-
+  Esqueleto:
+    1. describe las versiones que conoces (un conjunto de columnas para cada una)
+    2. al abrir el fichero, decide qué versión es, y si no es ninguna lanza una excepción con las
+       columnas que has visto
+    3. traduce las dos versiones a las mismas columnas de staging, y a partir de ahí un solo camino
+    4. rehaz los días afectados: airflow backfill create ... --reprocess-behavior completed
+reading:
+- title: 'csv.DictReader'
+  url: https://docs.python.org/3/library/csv.html#csv.DictReader
+- title: Backfill (3.4.1)
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/backfill.html
+- title: 'Postgres: modificar tablas'
+  url: https://www.postgresql.org/docs/16/ddl-alter.html
+- title: 'SQL checks en Airflow (common.sql)'
+  url: https://airflow.apache.org/docs/apache-airflow-providers-common-sql/stable/operators.html
+expected: |
+  select business_date, sum(tickets), sum(revenue) from mart.daily_sales group by 1 order by 1
+  Siete días con importe. El 2026-12-05 pasa de 0.00 a 2184.00.

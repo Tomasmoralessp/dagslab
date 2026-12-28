@@ -1,0 +1,12 @@
+publish:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: warehouse
+      port: 5432
+      user: warehouse
+      password: "{{ env_var('WAREHOUSE_PASSWORD') }}"
+      dbname: warehouse
+      schema: audit
+      threads: 4

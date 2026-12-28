@@ -1,0 +1,10 @@
+name: publish
+version: "1.0.0"
+profile: publish
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  publish:
+    +materialized: view

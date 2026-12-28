@@ -1,0 +1,13 @@
+name: billing
+version: "1.0.0"
+profile: billing
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  billing:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

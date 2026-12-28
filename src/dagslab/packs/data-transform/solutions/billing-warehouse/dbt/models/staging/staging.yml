@@ -1,0 +1,32 @@
+sources:
+  - name: raw
+    schema: raw
+    tables:
+      - name: locations
+      - name: products
+      - name: tickets
+      - name: ticket_lines
+      - name: payments
+
+models:
+  - name: stg_tickets
+    columns:
+      - name: ticket_id
+        data_tests: [unique, not_null]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [open, paid, void]
+  - name: stg_ticket_lines
+    columns:
+      - name: ticket_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_tickets')
+                field: ticket_id
+  - name: stg_products
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]

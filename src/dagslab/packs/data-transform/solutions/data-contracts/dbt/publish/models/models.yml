@@ -1,0 +1,49 @@
+sources:
+  - name: billing_raw
+    schema: billing_raw
+    tables:
+      - name: tickets
+      - name: ticket_lines
+
+models:
+  - name: stg_tickets
+    columns:
+      - name: ticket_id
+        data_tests: [unique, not_null]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [paid, void]
+  - name: stg_ticket_lines
+    columns:
+      - name: line_id
+        data_tests: [unique, not_null]
+      - name: ticket_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_tickets')
+                field: ticket_id
+  - name: daily_sales
+    description: What finance reads. Changing a name or a type here is a breaking change.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: business_date
+        data_type: date
+        constraints: [{type: not_null}]
+        data_tests: [not_null]
+      - name: location_id
+        data_type: text
+        constraints: [{type: not_null}]
+        data_tests: [not_null]
+      - name: tickets
+        data_type: integer
+      - name: units
+        data_type: integer
+      - name: revenue
+        data_type: numeric(12, 2)
+        constraints: [{type: not_null}]
+        data_tests: [not_null]

@@ -1,0 +1,20 @@
+product_id,name,unit_price,valid_from,valid_to
+P001,Espresso,1.50,2026-11-01,2026-12-04
+P001,Espresso,1.60,2026-12-04,
+P002,Still Water,1.80,2026-11-01,
+P003,Draft Beer,2.80,2026-11-01,
+P004,House Wine,3.50,2026-11-01,2026-12-04
+P004,House Wine,3.60,2026-12-04,
+P005,Wrinkled Potatoes,6.50,2026-11-01,
+P006,Grilled Cheese,7.90,2026-11-01,
+P007,Garden Salad,8.50,2026-11-01,2026-12-04
+P007,Garden Salad,8.90,2026-12-04,
+P008,Beef Burger,12.90,2026-11-01,
+P009,Grilled Octopus,18.90,2026-11-01,
+P010,Fish of the Day,17.50,2026-11-01,2026-12-04
+P010,Fish of the Day,17.60,2026-12-04,
+P011,Mushroom Rice,13.90,2026-11-01,
+P012,Honey Cake,5.90,2026-11-01,
+P013,Ice Cream,4.50,2026-11-01,2026-12-04
+P013,Ice Cream,4.60,2026-12-04,
+P014,Tote Bag,12.00,2026-11-01,

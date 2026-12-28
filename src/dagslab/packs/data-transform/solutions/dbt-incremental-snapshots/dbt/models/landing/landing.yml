@@ -1,0 +1,9 @@
+models:
+  - name: landing_tickets
+    columns:
+      - name: ticket_id
+        data_tests: [unique, not_null]
+  - name: current_products
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]

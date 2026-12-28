@@ -1,0 +1,179 @@
+schema_version: 1
+id: medallion
+title: "Medallion: bronze, silver y gold"
+level: 4
+track: lakehouse
+guidance: semi
+minutes: 180
+workspace: project
+folder: lakehouse
+lesson: databricks-map
+goal: |
+  Cada día los locales entregan una carpeta con sus tickets. Llegan repetidos, tarde, con correcciones y con
+  errores. Monta las tres capas: bronze guarda lo que llegó tal cual, silver tiene una fila buena por
+  ticket y gold responde a negocio. Si mañana cambia una regla, silver y gold se rehacen desde bronze.
+rules:
+  - "Trabajas en ~/dagslab-work/projects/lakehouse con el servicio `spark` de spark-kata. Si empiezas
+    aquí, copia env.example a .env, pon tu `id -u` en AIRFLOW_UID y levántalo."
+  - "`python /jobs/medallion.py <landing> <lake> <día>` lleva la entrega landing/<día>/ por las tres
+    capas. `python /jobs/medallion.py <landing> <lake> --rebuild` rehace silver y gold solo con bronze, sin
+    leer landing, aunque sus carpetas ya no existan. Tienes cuatro días en data/medallion/landing."
+  - "Cada entrega trae tickets.csv (ticket_id,location_id,business_date,status,total,updated_at),
+    ticket_lines.csv (line_id,ticket_id,product_id,quantity,line_total), locations.csv
+    (location_id,name) y products.csv (product_id,category). Los dos catálogos llegan enteros cada día."
+  - "bronze/tickets, bronze/ticket_lines, bronze/locations y bronze/products: las columnas de origen como
+    string, más _delivered_on date (el día de la entrega), _source_file string y _ingested_at timestamp.
+    Nunca se modifica ni se borra: propiedad delta.appendOnly=true. Repetir un día no lo carga otra vez."
+  - "La versión actual de un ticket es la de updated_at más reciente de todo bronze, sea de la entrega que
+    sea. Sus líneas pueden venir repetidas en la misma entrega o en otra: line_id es único."
+  - "Reglas de calidad sobre la versión actual, en este orden: unknown_location (location_id no está en
+    locations) y total_mismatch (total no es la suma de line_total de sus líneas)."
+  - "silver/tickets (ticket_id string, location_id string, business_date date, status string, total
+    decimal(10,2), updated_at timestamp) y silver/ticket_lines (line_id string, ticket_id string, product_id
+    string, quantity int, line_total decimal(10,2)) tienen solo los tickets que cumplen las reglas."
+  - "silver/quarantine (ticket_id string, reason string) tiene los que no. Si una entrega posterior corrige
+    un ticket, sale de la cuarentena y entra en silver."
+  - "gold/daily_sales: business_date date, location_id string, location_name string, tickets bigint, revenue
+    decimal(12,2) y avg_ticket decimal(10,2). gold/category_sales: business_date date, category string, units
+    bigint y revenue decimal(12,2). Las dos cuentan solo tickets con status paid."
+  - "Un ticket que llega un día tarde suma en su business_date, no en el día de la entrega."
+  - "Repetir cualquier día, o hacer --rebuild, deja silver y gold con el mismo contenido."
+  - "Escribe cada capa como una función que recibe la sesión de Spark. En la siguiente misión las va a
+    llamar Airflow."
+criteria:
+  - {type: services_healthy, services: [spark]}
+  - type: command_output
+    title: con la primera entrega, gold y la cuarentena son correctos
+    service: spark
+    command: >-
+      python /jobs/medallion.py /data/medallion/landing /data/.check/lake 2026-12-01 &&
+      bash /data/.fixtures/export_lake.sh /data/.check/lake /data/.check/got
+    input: &tools
+      tools/export.py: data/.fixtures/export.py
+      tools/export_lake.sh: data/.fixtures/export_lake.sh
+    clean: ["data/.check/*"]
+    timeout: 600
+    expect:
+      data/.check/got/tickets.csv: expected/visible/day-1/tickets.csv
+      data/.check/got/quarantine.csv: expected/visible/day-1/quarantine.csv
+      data/.check/got/daily_sales.csv: expected/visible/day-1/daily_sales.csv
+      data/.check/got/category_sales.csv: expected/visible/day-1/category_sales.csv
+  - type: command_output
+    title: con las cuatro, los tardíos y las correcciones cuadran, también al repetirlas
+    service: spark
+    command: >-
+      for day in 01 02 03 04; do python /jobs/medallion.py /data/medallion/landing /data/.check/lake
+      2026-12-$day || exit 1; done;
+      bash /data/.fixtures/export_lake.sh /data/.check/lake /data/.check/got
+    input: *tools
+    clean: ["data/.check/got"]
+    twice: true
+    timeout: 900
+    expect: &all
+      data/.check/got/tickets.csv: expected/visible/all/tickets.csv
+      data/.check/got/quarantine.csv: expected/visible/all/quarantine.csv
+      data/.check/got/daily_sales.csv: expected/visible/all/daily_sales.csv
+      data/.check/got/category_sales.csv: expected/visible/all/category_sales.csv
+  - type: spark_assert
+    title: bronze tiene cada entrega una sola vez, con sus repetidos dentro
+    service: spark
+    query: >-
+      select concat_ws(' ', count(*), count(distinct _delivered_on), count_if(_ingested_at is null),
+      min(_source_file), typeof(any_value(total))) from delta.`/data/.check/lake/bronze/tickets`
+    expect: "129 4 0 tickets.csv string"
+    explain: >-
+      bronze/tickets no cuadra. Tiene que haber tantas filas como en los cuatro tickets.csv, con los
+      repetidos dentro, aunque hayas cargado cada día varias veces, y con _delivered_on, _source_file y
+      _ingested_at rellenos
+  - type: delta_history
+    title: bronze solo ha recibido appends
+    service: spark
+    table: delta.`/data/.check/lake/bronze/tickets`
+    operations: [WRITE]
+    forbidden: [MERGE, DELETE, UPDATE, TRUNCATE, RESTORE, CREATE OR REPLACE TABLE]
+    explain: bronze es la única copia de lo que llegó, así que solo se añade
+  - type: command_output
+    title: bronze está protegida con delta.appendOnly
+    service: spark
+    command: python /data/.fixtures/facts.py /data/.check/lake/bronze/tickets /data/.check/append_only.csv append_only
+    input: {tools/table_facts.py: data/.fixtures/facts.py}
+    clean: ["data/.check/*.csv"]
+    expect: {data/.check/append_only.csv: expected/append_only.csv}
+  - type: command_output
+    title: sin silver, sin gold y sin landing, --rebuild lo rehace todo desde bronze
+    service: spark
+    command: >-
+      python /jobs/medallion.py /data/.check/nowhere /data/.check/lake --rebuild &&
+      bash /data/.fixtures/export_lake.sh /data/.check/lake /data/.check/got
+    input: *tools
+    clean: ["data/.check/got", "data/.check/lake/silver", "data/.check/lake/gold"]
+    timeout: 600
+    expect: *all
+  - type: command_output
+    title: con otras entregas, también acierta
+    service: spark
+    command: >-
+      for day in 2026-11-28 2026-11-29 2026-11-30 2026-12-01; do python /jobs/medallion.py
+      /data/.fixtures/landing /data/.check/lake $day || exit 1; done;
+      bash /data/.fixtures/export_lake.sh /data/.check/lake /data/.check/got
+    input:
+      tools/export.py: data/.fixtures/export.py
+      tools/export_lake.sh: data/.fixtures/export_lake.sh
+      variants/landing/2026-11-28/locations.csv: data/.fixtures/landing/2026-11-28/locations.csv
+      variants/landing/2026-11-28/products.csv: data/.fixtures/landing/2026-11-28/products.csv
+      variants/landing/2026-11-28/ticket_lines.csv: data/.fixtures/landing/2026-11-28/ticket_lines.csv
+      variants/landing/2026-11-28/tickets.csv: data/.fixtures/landing/2026-11-28/tickets.csv
+      variants/landing/2026-11-29/locations.csv: data/.fixtures/landing/2026-11-29/locations.csv
+      variants/landing/2026-11-29/products.csv: data/.fixtures/landing/2026-11-29/products.csv
+      variants/landing/2026-11-29/ticket_lines.csv: data/.fixtures/landing/2026-11-29/ticket_lines.csv
+      variants/landing/2026-11-29/tickets.csv: data/.fixtures/landing/2026-11-29/tickets.csv
+      variants/landing/2026-11-30/locations.csv: data/.fixtures/landing/2026-11-30/locations.csv
+      variants/landing/2026-11-30/products.csv: data/.fixtures/landing/2026-11-30/products.csv
+      variants/landing/2026-11-30/ticket_lines.csv: data/.fixtures/landing/2026-11-30/ticket_lines.csv
+      variants/landing/2026-11-30/tickets.csv: data/.fixtures/landing/2026-11-30/tickets.csv
+      variants/landing/2026-12-01/locations.csv: data/.fixtures/landing/2026-12-01/locations.csv
+      variants/landing/2026-12-01/products.csv: data/.fixtures/landing/2026-12-01/products.csv
+      variants/landing/2026-12-01/ticket_lines.csv: data/.fixtures/landing/2026-12-01/ticket_lines.csv
+      variants/landing/2026-12-01/tickets.csv: data/.fixtures/landing/2026-12-01/tickets.csv
+    clean: ["data/.check/*"]
+    timeout: 900
+    expect:
+      data/.check/got/tickets.csv: expected/variant/all/tickets.csv
+      data/.check/got/quarantine.csv: expected/variant/all/quarantine.csv
+      data/.check/got/daily_sales.csv: expected/variant/all/daily_sales.csv
+      data/.check/got/category_sales.csv: expected/variant/all/category_sales.csv
+hints:
+  - |
+    Piensa cada capa como una función de la anterior: silver = f(bronze), gold = f(silver). Si eso se
+    cumple, repetir y reconstruir salen gratis. Cuando algo no cuadre, sigue un solo ticket por las tres capas.
+  - |
+    Herramientas: `_metadata.file_name` al leer, `tblproperties ('delta.appendOnly' = 'true')`, `row_number()`
+    para la versión actual, un join `left` contra locations para saber cuál no existe. Para no rehacerlo todo
+    cada día, los tickets tocados son los de esa entrega (`left_semi`) y las fechas de gold que cambian son
+    los business_date de esa entrega (`replaceWhere`). Rehacer silver y gold enteros también vale.
+  - |
+    Esqueleto:
+      def load_bronze(spark, landing, lake, day):   # si el día ya está, no hace nada
+      def build_silver(spark, lake, day=None):
+          actual   = ... última versión de cada ticket de bronze ...
+          revisado = actual + reason (null si cumple las reglas)
+          reason null -> tickets y ticket_lines, y el resto -> quarantine
+      def build_gold(spark, lake, day=None):
+          pagados = silver/tickets con status paid
+          ... dos agregados, cada uno a su tabla ...
+reading:
+  - title: Arquitectura medallion
+    url: https://docs.databricks.com/aws/en/lakehouse/medallion
+  - title: MERGE en Delta
+    url: https://docs.delta.io/delta-update/
+  - title: replaceWhere (sobrescritura selectiva)
+    url: https://docs.delta.io/delta-batch/
+  - title: Propiedades de tabla (appendOnly)
+    url: https://docs.delta.io/table-properties/
+expected: |
+  lake/
+    bronze/{tickets,ticket_lines,locations,products}
+    silver/{tickets,ticket_lines,quarantine}
+    gold/{daily_sales,category_sales}
+  Con los cuatro días, gold/daily_sales tiene 12 filas. La primera:
+    2026-12-01  L01  Harbour Grill  9  417.80  46.42

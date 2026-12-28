@@ -29,7 +29,7 @@ rules:
   día. Van también las líneas de tickets anulados, con su status.'
 - 'fact_payments, una fila por pago: payment_id, ticket_id, date_key, location_key, method, amount. El día es el de la
   carpeta y el local sale del ticket.'
-- 'Miembro desconocido: dim_location, dim_shift y dim_product tienen una fila con clave -1 e id `unknown`. Un producto, un
+- 'Miembro desconocido: dim_location, dim_shift y dim_product tienen una fila con clave -1 e id `unknown`. En dim_product, su precio es null. Un producto, un
   local o un ticket que no existe apunta ahí. Ninguna venta ni ningún pago se pierde.'
 - 'Tabla o vista daily_reconciliation(business_date, location_id, sales, payments, difference): por día y local, suma de
   line_total de los tickets `paid`, suma de los pagos y sales - payments. Si un lado no tiene datos vale 0.'

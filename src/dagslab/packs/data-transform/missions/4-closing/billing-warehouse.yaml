@@ -40,10 +40,10 @@ rules:
   el entero YYYYMMDD de la fecha de venta y product_key apunta a la versión del producto en vigor ese día.'
 - 'marts.dim_date(date_key, date, year, month, day, iso_weekday), marts.dim_location(location_key, location_id, name, city) y marts.dim_product(product_key, product_id, name, category,
   unit_price, valid_from, valid_to, is_current), SCD2 con valid_to abierto (null en la actual) y las fechas de updated_at.'
-- 'Los productos y locales que no existen apuntan a una fila con id `unknown`. En daily_billing su location_id también es `unknown`. Esa venta no se pierde.'
+- 'Los productos y locales que no existen apuntan a una fila con id y name `unknown`, sin precio (null). En daily_billing su location_id también es `unknown`. Esa venta no se pierde.'
 - 'quarantine.ticket_lines(line_id, ticket_id, quantity, line_total, reason): una fila por línea con quantity menor o igual que 0 o line_total negativo, con reason `negative_amount`. No
   cuenta como venta.'
-- 'Si a un fichero le falta una columna que usas, o aparece un status que no es open, paid o void, el run falla y las tablas de marts se quedan como estaban. Cuando llega el
+- 'Si a un fichero le falta una columna que usas, o aparece un status que no es open, paid o void, el run falla y las tablas de marts se quedan como estaban. Usa un retry_delay de 10 segundos como mucho: un fichero roto no se arregla esperando. Cuando llega el
   fichero corregido, repetir el día lo arregla.'
 - 'Repetir cualquier día deja lo mismo. Los días se procesan en orden: haz el backfill del 2026-12-01 al 2026-12-05 con --max-active-runs 1. Un día sin entrega se salta.'
 - 'En dbt: un snapshot `products_snapshot`, contrato activado en `daily_billing`, y tests unique, not_null y relationships en `fact_ticket_lines`.'

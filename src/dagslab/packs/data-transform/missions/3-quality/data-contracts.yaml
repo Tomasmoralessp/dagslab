@@ -34,7 +34,7 @@ rules:
 - 'dbt no escribe en `published`. Construye y prueba en el esquema `audit`, y una última tarea copia el resultado a published.daily_sales
   en una sola transacción. Si algo falla antes, published.daily_sales no cambia ni una fila.'
 - 'Cuando llega el fichero corregido, repetir el día lo publica bien.'
-- 'Diario por intervalos (CronDataIntervalTimetable en UTC), start_date 2026-11-01, catchup=False, max_active_runs=1 y retry_delay de 10 segundos como mucho.
+- 'Diario por intervalos (CronDataIntervalTimetable en UTC), start_date 2026-11-01, catchup=False, max_active_runs=1, al menos 4 tareas y retry_delay de 10 segundos como mucho.
   El día es data_interval_start, no `ds`. Haz el backfill del 2026-12-01 al 2026-12-03 con --max-active-runs 1.'
 criteria:
 - {type: compose_valid}

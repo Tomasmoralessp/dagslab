@@ -1,0 +1,181 @@
+schema_version: 1
+id: lakehouse-from-airflow
+title: "Proyecto libre: el lakehouse, cada día y desde Airflow"
+level: 5
+track: lakehouse
+guidance: free
+minutes: 240
+workspace: project
+folder: lakehouse
+builds_on: [medallion]
+lesson: databricks-map
+goal: |
+  Finanzas quiere ver cada mañana las ventas del día anterior. Los locales dejan su entrega diaria en
+  landing/<día>/, con los problemas que ya conoces. Un día subieron el catálogo equivocado, medio
+  informe salió vacío y nadie se enteró hasta el lunes. No puede volver a pasar.
+
+  Monta en Airflow el DAG `billing_lakehouse`, que lleva cada entrega por bronze, silver y gold en Spark, y
+  que se para antes de gold si los datos del día no son de fiar. El diseño es tuyo. Abajo está el
+  contrato.
+rules:
+  - "Trabajas en ~/dagslab-work/projects/lakehouse. Añade al compose Airflow 3.4.1, como en la rampa:
+    postgres, airflow-init, airflow-apiserver (puerto 8080), airflow-scheduler, airflow-dag-processor y
+    airflow-triggerer. El servicio `spark` se queda. Para antes el stack `lab`, que usa el mismo puerto."
+  - "Airflow habla con Spark por Spark Connect (sc://spark:15002) con pyspark-client==4.3.0, instalado con
+    el constraints de 3.4.1. Ningún secreto en el compose."
+  - "La tabla de entrega, las reglas de calidad y las tablas de bronze, silver y gold son las de la misión
+    medallion, con los mismos nombres, columnas y tipos. Reutiliza tu código."
+  - "DAG `billing_lakehouse` con TaskFlow y al menos cuatro tareas: una por capa y la puerta de calidad. Diario
+    con intervalos de datos (CronDataIntervalTimetable), start_date 2026-12-01, catchup=False y 2 o más
+    retries por tarea. El run procesa la entrega de su data_interval_start."
+  - "Dos params: `landing`, por defecto /data/billing/landing, y `lake`, por defecto /data/billing/lake. Son rutas
+    vistas desde Spark."
+  - "Puerta de calidad, entre silver y gold: si más del 20 % de los tickets de la entrega de ese día están en
+    cuarentena, el run falla sin reintentos y gold se queda como estaba. Bronze, silver y
+    cuarentena sí se actualizan."
+  - "Repetir un run no cambia nada. Todos los runs escriben en las mismas tablas: decide cuántos pueden ir a
+    la vez."
+  - "Haz un backfill del 2026-12-01 al 2026-12-05 con los datos de data/billing/landing. Los cinco runs tienen
+    que acabar en success."
+  - "Un DESIGN.md corto en la carpeta del proyecto: qué decidiste, por qué y qué cambiaría en producción."
+criteria:
+  - {type: compose_valid}
+  - type: compose_services
+    services: [spark, postgres, airflow-init, airflow-apiserver, airflow-scheduler,
+               airflow-dag-processor, airflow-triggerer]
+  - type: file_not_matches
+    path: docker-compose.yaml
+    pattern: '(?im)^\s*-?\s*[A-Z0-9_]*(PASSWORD|SECRET|FERNET_KEY|TOKEN)[A-Z0-9_]*\s*[:=]\s*["'']?(?!\$)[^\s"''#]'
+    title: ninguna contraseña o secreto escrito en el compose
+    explain: hay un secreto escrito a mano. Léelo de .env con ${VARIABLE}
+  - type: file_not_matches
+    path: docker-compose.yaml
+    pattern: '://[^:/\s]+:(?!\$\{)[^@\s]+@'
+    title: ninguna contraseña dentro de una URL de conexión
+    explain: la URL de conexión lleva la contraseña escrita. Usa ${POSTGRES_PASSWORD}
+  - type: file_matches
+    path: DESIGN.md
+    pattern: '(\S+\s+){60}'
+    title: DESIGN.md explica tus decisiones
+    explain: DESIGN.md está casi vacío. Cuenta qué decidiste, por qué y qué cambiaría en producción
+  - {type: services_healthy, services: [spark, airflow-apiserver, airflow-scheduler, airflow-dag-processor]}
+  - {type: dag_no_import_errors}
+  - type: dag_structure
+    dag_id: billing_lakehouse
+    timetable: CronDataIntervalTimetable
+    catchup: false
+    taskflow: true
+    min_tasks: 4
+    retries_at_least: 2
+  - type: backfill_done
+    dag_id: billing_lakehouse
+    start: "2026-12-01"
+    end: "2026-12-05"
+  - type: command_output
+    title: el backfill deja en /data/billing/lake los cinco días correctos
+    service: spark
+    command: bash /data/.fixtures/export_lake.sh /data/billing/lake /data/.check/got
+    input: &tools
+      tools/export.py: data/.fixtures/export.py
+      tools/export_lake.sh: data/.fixtures/export_lake.sh
+    clean: ["data/.check/*"]
+    expect:
+      data/.check/got/tickets.csv: expected/visible/tickets.csv
+      data/.check/got/quarantine.csv: expected/visible/quarantine.csv
+      data/.check/got/daily_sales.csv: expected/visible/daily_sales.csv
+      data/.check/got/category_sales.csv: expected/visible/category_sales.csv
+  - type: command_ok
+    title: el DAG respeta el param lake y se puede repetir
+    service: airflow-scheduler
+    timeout: 900
+    command: >-
+      for date in 2026-12-02 2026-12-03 2026-12-02; do
+      airflow dags test billing_lakehouse $date --conf '{"lake": "/data/.check/lake"}' >/tmp/run.log 2>&1;
+      grep -q "DagRun Finished.*state=success" /tmp/run.log ||
+      { echo "el run de $date no acaba en success con lake=/data/.check/lake:";
+      grep -E "Error|Exception" /tmp/run.log | tail -8; exit 1; }; done
+  - type: command_output
+    title: tras dos días y una repetición, las tablas son correctas
+    service: spark
+    command: bash /data/.fixtures/export_lake.sh /data/.check/lake /data/.check/got
+    input: *tools
+    clean: ["data/.check/got"]
+    expect:
+      data/.check/got/tickets.csv: expected/two-days/tickets.csv
+      data/.check/got/quarantine.csv: expected/two-days/quarantine.csv
+      data/.check/got/daily_sales.csv: expected/two-days/daily_sales.csv
+      data/.check/got/category_sales.csv: expected/two-days/category_sales.csv
+  - type: command_output
+    title: una entrega con demasiados rechazos para el run antes de gold
+    service: airflow-scheduler
+    timeout: 900
+    command: >-
+      conf='{"landing": "/data/.fixtures/landing", "lake": "/data/.check/lake"}';
+      airflow dags test billing_lakehouse 2027-01-11 --conf "$conf" >/tmp/run.log 2>&1;
+      grep -q "DagRun Finished.*state=success" /tmp/run.log ||
+      { echo "el run de una entrega normal (la de 2027-01-10) no acaba en success:";
+      grep -E "Error|Exception" /tmp/run.log | tail -8; exit 1; };
+      airflow dags test billing_lakehouse 2027-01-12 --conf "$conf" >/tmp/run.log 2>&1;
+      grep -q "DagRun Finished.*state=failed" /tmp/run.log ||
+      { echo "más del 20 % de los tickets de la entrega están en cuarentena y el run no ha fallado"; exit 1; }
+    input:
+      variants/landing/2027-01-10/locations.csv: data/.fixtures/landing/2027-01-10/locations.csv
+      variants/landing/2027-01-10/products.csv: data/.fixtures/landing/2027-01-10/products.csv
+      variants/landing/2027-01-10/ticket_lines.csv: data/.fixtures/landing/2027-01-10/ticket_lines.csv
+      variants/landing/2027-01-10/tickets.csv: data/.fixtures/landing/2027-01-10/tickets.csv
+      variants/landing/2027-01-11/locations.csv: data/.fixtures/landing/2027-01-11/locations.csv
+      variants/landing/2027-01-11/products.csv: data/.fixtures/landing/2027-01-11/products.csv
+      variants/landing/2027-01-11/ticket_lines.csv: data/.fixtures/landing/2027-01-11/ticket_lines.csv
+      variants/landing/2027-01-11/tickets.csv: data/.fixtures/landing/2027-01-11/tickets.csv
+    clean: ["data/.check/*"]
+    expect: {}
+  - type: command_output
+    title: tras el run parado, gold sigue como estaba y la cuarentena explica por qué
+    service: spark
+    command: bash /data/.fixtures/export_lake.sh /data/.check/lake /data/.check/got
+    input: *tools
+    clean: ["data/.check/got"]
+    expect:
+      data/.check/got/quarantine.csv: expected/gate/quarantine.csv
+      data/.check/got/daily_sales.csv: expected/gate/daily_sales.csv
+      data/.check/got/category_sales.csv: expected/gate/category_sales.csv
+hints:
+  - |
+    Ve de dentro afuera. Primero, que una tarea de Airflow haga `select 1` en Spark. Después, bronze. Después
+    el resto. Prueba con `airflow dags test billing_lakehouse 2026-12-02`, que procesa la entrega del día 1.
+    Y piensa qué tiene que viajar entre tareas: la fecha, no los datos.
+  - |
+    Herramientas: monta jobs/ en los servicios de Airflow y añádela a PYTHONPATH para importar tus
+    funciones, dentro de la tarea y no arriba del DAG. SPARK_REMOTE también vale aquí. Los params llegan
+    a la tarea con el argumento `params`. Hay una excepción de Airflow que falla sin reintentar. Para el
+    backfill mira `airflow backfill create --help`, sobre todo --max-active-runs. Una UDF o un foreachBatch
+    lanzados desde Airflow se ejecutan en el servidor, que no tiene tus módulos.
+  - |
+    Esqueleto:
+      @dag(schedule=..., start_date=..., catchup=False, max_active_runs=..., default_args=...,
+           params={"landing": ..., "lake": ...})
+      def billing_lakehouse():
+          @task
+          def bronze(params=None, data_interval_start=None) -> str: ...   # devuelve el día
+          @task
+          def silver(day, params=None) -> str: ...
+          @task
+          def quality_gate(day, params=None) -> str: ...   # cuenta rechazados y total de ese día
+          @task
+          def gold(day, params=None): ...
+          ... encadénalas pasando el día ...
+reading:
+  - title: Spark Connect
+    url: https://spark.apache.org/docs/4.3.0/spark-connect-overview.html
+  - title: Provider de Apache Spark (tiene su propio @task.pyspark)
+    url: https://airflow.apache.org/docs/apache-airflow-providers-apache-spark/stable/index.html
+  - title: Params (3.4.1)
+    url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/params.html
+  - title: Backfill (3.4.1)
+    url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/backfill.html
+  - title: Control de concurrencia en Delta
+    url: https://docs.delta.io/concurrency-control/
+expected: |
+  Cinco runs de backfill en success, y en data/billing/lake/gold/daily_sales 15 filas: tres locales por cinco
+  días. Si un día falla la puerta, en la UI ves quality_gate en rojo, gold en upstream_failed y el
+  informe del día anterior intacto.

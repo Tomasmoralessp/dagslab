@@ -13,9 +13,24 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
+from typing import Any, ClassVar
 
-from pygments.token import Comment, Keyword, Name, Number, Operator, String
-from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
+from pygments.token import (  # type: ignore[import-untyped]
+    Comment,
+    Keyword,
+    Name,
+    Number,
+    Operator,
+    String,
+)
+from rich.console import (
+    Console,
+    ConsoleOptions,
+    Group,
+    JustifyMethod,
+    RenderableType,
+    RenderResult,
+)
 from rich.markdown import CodeBlock, Heading, Markdown
 from rich.panel import Panel
 from rich.progress import Progress as LiveProgress
@@ -78,7 +93,7 @@ CODE_THEME = ANSISyntaxTheme({
 })
 
 
-def make_console(**kwargs) -> Console:
+def make_console(**kwargs: Any) -> Console:
     return Console(highlight=False, emoji=False, theme=THEME, **kwargs)
 
 
@@ -658,7 +673,7 @@ def print_lessons(console: Console, lessons: list[Lesson], packs: list[Pack], pr
 
 
 class _LeftHeading(Heading):
-    LEVEL_ALIGN: dict = {}
+    LEVEL_ALIGN: ClassVar[dict[str, JustifyMethod]] = {}
 
 
 class _PlainCodeBlock(CodeBlock):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from rich.text import Text
 
-from . import __version__, AIRFLOW_VERSION
+from . import AIRFLOW_VERSION, __version__
 
 # Mid-tones that stay readable on light and dark terminals. Whatever has no colour here
 # uses the terminal's own foreground.

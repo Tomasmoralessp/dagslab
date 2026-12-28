@@ -7,6 +7,7 @@ clean, port 8080 free.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -38,10 +39,8 @@ def shoot(name: str, args: list[str]) -> None:
     cli.console = ui.make_console(record=True, width=WIDTH, force_terminal=True,
                                   force_interactive=False, color_system="truecolor",
                                   file=io.StringIO())
-    try:
+    with contextlib.suppress(typer.Exit):
         cli.app(args, standalone_mode=False)
-    except typer.Exit:
-        pass
     command = " ".join(["dagslab", *args])
     cli.console.save_svg(str(IMAGES / f"cli-{name}.svg"), title=command, theme=MONOKAI,
                          unique_id=f"dagslab-{name}")

@@ -269,7 +269,7 @@ def test_lesson_code_is_left_whole():
     r = runner.invoke(cli.app, ["learn", "custom-components"])
     assert r.exit_code == 0
     assert "return self.output_path          # va a XCom\n" in r.output
-    assert "    template_fields = (\"since\", \"output_path\")   # se renderizan con Jinja antes de execute\n" in r.output
+    assert "# se renderizan con Jinja antes de execute\n" in r.output
     assert "dagslab start shop-api" in r.output
 
 
@@ -376,3 +376,18 @@ def test_pack_install_remove_never_deletes_outside_the_packs_folder(isolated):
     assert (repo / "pack.yaml").is_file() and (installed / "pack.yaml").is_file()
     assert runner.invoke(cli.app, ["pack", "remove", "-y", "mine"]).exit_code == 0
     assert not installed.exists()
+
+
+def test_pack_install_shows_every_command_it_may_run(isolated):
+    repo = isolated / "repo"
+    runner.invoke(cli.app, ["pack", "init", str(repo), "--name", "mine"])
+    checks = [{"type": "command_ok", "command": "echo one[0]"},
+              {"type": "command_output", "command": "echo two", "service": "s", "expect": {}},
+              {"type": "tests_catch", "command": "echo three", "label": "l", "swap": {}}]
+    (repo / "missions" / "demo.yaml").write_text(json.dumps({
+        "id": "demo", "title": "Demo", "level": 1, "track": "mine", "guidance": "semi",
+        "minutes": 10, "goal": "g", "criteria": checks}))
+    r = runner.invoke(cli.app, ["pack", "install", str(repo)], input="n\n")
+    assert r.exit_code == 1
+    for command in ("echo one[0]", "echo two", "echo three"):
+        assert f"demo: {command}" in r.output

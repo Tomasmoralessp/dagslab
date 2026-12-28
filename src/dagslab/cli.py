@@ -15,7 +15,6 @@ import tempfile
 from collections.abc import Iterable
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
-from typing import Optional
 
 import typer
 from rich.markup import escape
@@ -59,11 +58,11 @@ def _read_progress() -> Progress:
         if not isinstance(prog.current, str | None):
             raise ValueError("valores inesperados")
     except json.JSONDecodeError as e:
-        raise ValueError(f"no es JSON válido: {e}")
+        raise ValueError(f"no es JSON válido: {e}") from e
     except (AttributeError, TypeError) as e:
-        raise ValueError(f"formato inesperado: {e}")
+        raise ValueError(f"formato inesperado: {e}") from e
     except OSError as e:
-        raise ValueError(e.strerror or str(e))
+        raise ValueError(e.strerror or str(e)) from e
     return prog
 
 
@@ -80,7 +79,7 @@ def _progress(writes: bool = False) -> Progress:
         console.print(f"Arréglalo, o apártalo para empezar de cero: "
                       f"[bold]{escape(shlex.join(['mv', path, path + '.bak']))}[/]",
                       soft_wrap=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 def _save(prog: Progress) -> None:
@@ -89,7 +88,7 @@ def _save(prog: Progress) -> None:
     except OSError as e:
         console.print(f"[red]No puedo guardar tu progreso en {escape(str(progress_file()))}:[/] "
                       f"{escape(e.strerror or str(e))}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 def _suggest(ref: str, options: Iterable[str]) -> str:
@@ -97,7 +96,7 @@ def _suggest(ref: str, options: Iterable[str]) -> str:
     return f" ¿Querías decir [bold]{'[/] o [bold]'.join(map(escape, close))}[/]?" if close else ""
 
 
-def _mission(ref: Optional[str], prog: Progress, packs: list[Pack]) -> LoadedMission:
+def _mission(ref: str | None, prog: Progress, packs: list[Pack]) -> LoadedMission:
     ref = ref or prog.current
     if not ref:
         console.print("No hay misión actual. Empieza con [bold]dagslab start stack-from-scratch[/].")
@@ -214,7 +213,7 @@ def doctor() -> None:
 # -- list / show ----------------------------------------------------------------------
 
 @app.command("list")
-def list_cmd(pack: Optional[str] = typer.Option(None, "--pack", "-p", help="solo este pack"),
+def list_cmd(pack: str | None = typer.Option(None, "--pack", "-p", help="solo este pack"),
              show_all: bool = typer.Option(False, "--all", "-a", help="abre todos los packs")) -> None:
     """El currículo, por pack y track, con tu estado."""
     packs = _load()
@@ -226,7 +225,8 @@ def list_cmd(pack: Optional[str] = typer.Option(None, "--pack", "-p", help="solo
 
 
 @app.command()
-def show(mission: Optional[str] = typer.Argument(None, help="id de la misión (por defecto, la actual)")) -> None:
+def show(mission: str | None = typer.Argument(
+        None, help="id de la misión (por defecto, la actual)")) -> None:
     """Enseña la misión: objetivo, reglas, pasos o criterios, resultado esperado y lecturas."""
     packs = _load()
     prog = _progress()
@@ -262,7 +262,7 @@ def _print_report(lm: LoadedMission, report: Report) -> None:
 
 
 @app.command()
-def check(mission: Optional[str] = typer.Argument(None, help="id (por defecto, la actual)")) -> None:
+def check(mission: str | None = typer.Argument(None, help="id (por defecto, la actual)")) -> None:
     """Ejecuta los checks de la misión contra tu carpeta y tu stack."""
     packs = _load()
     prog = _progress(writes=True)
@@ -286,7 +286,7 @@ def check(mission: Optional[str] = typer.Argument(None, help="id (por defecto, l
 # -- hints, lessons, solution -----------------------------------------------------------------
 
 @app.command()
-def hint(mission: Optional[str] = typer.Argument(None)) -> None:
+def hint(mission: str | None = typer.Argument(None)) -> None:
     """Revela la siguiente pista (empujón, herramientas, esqueleto). Nunca la solución."""
     packs = _load()
     prog = _progress(writes=True)
@@ -331,7 +331,7 @@ def _paged(wanted: bool) -> AbstractContextManager[object]:
 
 
 @app.command()
-def learn(topic: Optional[str] = typer.Argument(None, help="tema; sin él, lista los temas"),
+def learn(topic: str | None = typer.Argument(None, help="tema; sin él, lista los temas"),
           pager: bool = typer.Option(False, "--pager", help="lee por páginas (less)")) -> None:
     """Lecciones cortas: qué es, modelo mental, ejemplo mínimo, errores típicos."""
     packs = _load()
@@ -351,7 +351,7 @@ def learn(topic: Optional[str] = typer.Argument(None, help="tema; sin él, lista
 
 
 @app.command()
-def solution(mission: Optional[str] = typer.Argument(None),
+def solution(mission: str | None = typer.Argument(None),
              yes: bool = typer.Option(False, "--yes", "-y")) -> None:
     """Enseña la solución de referencia (marca la misión como asistida)."""
     packs = _load()
@@ -374,8 +374,8 @@ def solution(mission: Optional[str] = typer.Argument(None),
 # -- validate (authors) -----------------------------------------------------------------------
 
 @app.command()
-def validate(mission: Optional[str] = typer.Option(None, "--mission", "-m"),
-             pack: Optional[str] = typer.Option(None, "--pack", "-p", help="solo este pack"),
+def validate(mission: str | None = typer.Option(None, "--mission", "-m"),
+             pack: str | None = typer.Option(None, "--pack", "-p", help="solo este pack"),
              keep: bool = typer.Option(False, "--keep", help="no parar el último stack al acabar")) -> None:
     """(Autores) Pasa las soluciones de referencia por sus checks, en un stack temporal."""
     from .validation import validate_missions
@@ -390,7 +390,7 @@ def validate(mission: Optional[str] = typer.Option(None, "--mission", "-m"),
         ok = validate_missions(packs, targets, console, _print_report, keep=keep)
     except DockerError as e:
         console.print(f"[red]Docker no responde:[/] {escape(str(e))}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
     if not ok:
         raise typer.Exit(1)
 
@@ -418,7 +418,7 @@ tracks:
 
 @pack_app.command("init")
 def pack_init(path: Path = typer.Argument(..., help="carpeta del pack nuevo"),
-              name: Optional[str] = typer.Option(None, help="nombre (por defecto, el de la carpeta)")) -> None:
+              name: str | None = typer.Option(None, help="nombre (por defecto, el de la carpeta)")) -> None:
     """Crea un pack vacío: pack.yaml, missions/, solutions/, fixtures/."""
     from .models import ID_RE
     name = name or path.name
@@ -449,7 +449,7 @@ def pack_install(source: str = typer.Argument(..., help="carpeta o URL de git"),
                 p = run(["git", "clone", "--depth", "1", "--", source, str(dest)], timeout=300)
             except DockerError as e:  # what run() raises when the program is missing: no git
                 console.print(f"[red]no pude clonar {escape(source)}:[/] {escape(str(e))}")
-                raise typer.Exit(1)
+                raise typer.Exit(1) from e
             if not p.ok:
                 console.print(f"[red]no pude clonar {escape(source)}:[/] {escape(p.err.strip())}")
                 raise typer.Exit(1)
@@ -458,7 +458,7 @@ def pack_install(source: str = typer.Argument(..., help="carpeta o URL de git"),
             pack = load_pack(src)
         except LoadError as e:
             console.print(f"[red]{escape(str(e))}[/]")
-            raise typer.Exit(1)
+            raise typer.Exit(1) from e
         if pack.name in BUNDLED_PACKS:
             console.print(f"[red]{pack.name} es un pack incluido en dagslab: usa otro nombre[/]")
             raise typer.Exit(1)
@@ -470,6 +470,7 @@ def pack_install(source: str = typer.Argument(..., help="carpeta o URL de git"),
                       f"{len(pack.missions)} misiones")
         runs = sorted(f for f in src.rglob("*") if f.is_file() and ".git" not in f.parts
                       and (f.suffix in (".sh", ".py") or f.name in ("Dockerfile", "docker-compose.yaml")))
+        # command_ok, command_output, tests_catch... whatever carries a command runs it
         cmds = [(lm.id, c.params["command"]) for lm in pack.missions
                 for c in lm.mission.all_checks() if c.params.get("command")]
         if runs or cmds:
@@ -478,8 +479,8 @@ def pack_install(source: str = typer.Argument(..., help="carpeta o URL de git"),
                 console.print(f"  [yellow]fichero[/]  {escape(str(f.relative_to(src)))}")
             for mid, cmd in cmds:
                 console.print(f"  [yellow]comando[/]  {mid}: {escape(str(cmd))}")
-        for e in pack.errors:
-            console.print(f"  [yellow]aviso:[/] {escape(e)}")
+        for error in pack.errors:
+            console.print(f"  [yellow]aviso:[/] {escape(error)}")
         if not yes and not typer.confirm("¿Instalar este pack?", default=False):
             raise typer.Exit(1)
         if target.exists():

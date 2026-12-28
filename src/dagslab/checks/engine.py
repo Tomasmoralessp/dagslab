@@ -3,9 +3,9 @@ later ones (a healthy stack, a DAG run) depend on the earlier ones."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 from ..models import Check, Mission
 from ..runner import Compose, DockerError

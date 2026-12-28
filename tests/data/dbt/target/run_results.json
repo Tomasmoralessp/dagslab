@@ -1,0 +1,99 @@
+{
+ "metadata": {
+  "dbt_schema_version": "https://schemas.getdbt.com/dbt/run-results/v6.json",
+  "dbt_version": "1.12.8"
+ },
+ "results": [
+  {
+   "unique_id": "model.shop.stg_orders",
+   "status": "success",
+   "message": "OK",
+   "failures": null,
+   "execution_time": 0.04153847694396973
+  },
+  {
+   "unique_id": "seed.shop.raw_orders",
+   "status": "success",
+   "message": "INSERT 2",
+   "failures": null,
+   "execution_time": 0.02743840217590332
+  },
+  {
+   "unique_id": "unit_test.shop.dim_customers.test_customers_are_unique",
+   "status": "pass",
+   "message": null,
+   "failures": 0,
+   "execution_time": 0.06869363784790039
+  },
+  {
+   "unique_id": "model.shop.dim_customers",
+   "status": "success",
+   "message": "OK 2",
+   "failures": null,
+   "execution_time": 0.07833266258239746
+  },
+  {
+   "unique_id": "model.shop.fct_orders",
+   "status": "success",
+   "message": "OK 2",
+   "failures": null,
+   "execution_time": 0.025409936904907227
+  },
+  {
+   "unique_id": "test.shop.not_null_dim_customers_customer_id.dd91cd1c8d",
+   "status": "pass",
+   "message": null,
+   "failures": 0,
+   "execution_time": 0.021981000900268555
+  },
+  {
+   "unique_id": "test.shop.unique_dim_customers_customer_id.15c9f1e2fd",
+   "status": "pass",
+   "message": null,
+   "failures": 0,
+   "execution_time": 0.011410713195800781
+  },
+  {
+   "unique_id": "test.shop.relationships_fct_orders_customer_id__customer_id__ref_dim_customers_.d5636051d4",
+   "status": "pass",
+   "message": null,
+   "failures": 0,
+   "execution_time": 0.013782262802124023
+  },
+  {
+   "unique_id": "test.shop.unique_fct_orders_order_id.523ddb6ce5",
+   "status": "pass",
+   "message": null,
+   "failures": 0,
+   "execution_time": 0.009407520294189453
+  },
+  {
+   "unique_id": "snapshot.shop.customers_snapshot",
+   "status": "success",
+   "message": "OK 2",
+   "failures": null,
+   "execution_time": 0.03740191459655762
+  },
+  {
+   "unique_id": "model.shop.customer_totals.v1",
+   "status": "success",
+   "message": "OK",
+   "failures": null,
+   "execution_time": 0.014029502868652344
+  },
+  {
+   "unique_id": "model.shop.customer_totals.v2",
+   "status": "success",
+   "message": "OK",
+   "failures": null,
+   "execution_time": 0.013355493545532227
+  },
+  {
+   "unique_id": "model.shop.totals_report",
+   "status": "success",
+   "message": "OK",
+   "failures": null,
+   "execution_time": 0.013897180557250977
+  }
+ ]
+}

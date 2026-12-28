@@ -15,9 +15,11 @@ import shutil
 import threading
 import time
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import yaml
 
@@ -39,8 +41,9 @@ CHECKS: dict[str, Callable[..., Result]] = {}
 TITLES: dict[str, Callable[..., str]] = {}
 
 
-def check(name: str, title: Callable[..., str]):
-    def deco(fn):
+def check(name: str, title: Callable[..., str]
+          ) -> Callable[[Callable[..., Result]], Callable[..., Result]]:
+    def deco(fn: Callable[..., Result]) -> Callable[..., Result]:
         CHECKS[name] = fn
         TITLES[name] = title
         return fn
@@ -126,7 +129,7 @@ def dockerfile_from(ctx: Ctx, image: str, path: str = "Dockerfile") -> Result:
     text = _read(ctx, path)
     if text is None:
         return _missing(path)
-    froms = re.findall(r"^\s*FROM\s+(\S+)", text, re.M | re.I)
+    froms = re.findall(r"^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)", text, re.M | re.I)
     if not froms:
         return False, f"{path} no tiene ninguna línea FROM"
     return froms[0] == image, f"la imagen base es {froms[0]}, se esperaba {image}"
@@ -152,10 +155,14 @@ def _config(ctx: Ctx) -> dict:
 
 
 def _services(ctx: Ctx, services: list[str] | None) -> dict[str, dict]:
-    all_services = _config(ctx).get("services", {})
+    all_services: dict[str, dict] = _config(ctx).get("services", {})
     if services is None:
         return all_services
     return {s: all_services[s] for s in services if s in all_services}
+
+
+def _absent(ctx: Ctx, services: list[str]) -> list[str]:
+    return [f"{s}: no existe" for s in services if s not in _services(ctx, None)]
 
 
 @check("compose_valid", lambda **_: "docker compose config acepta tu compose")
@@ -201,8 +208,7 @@ def compose_env(ctx: Ctx, key: str, value: str, services: list[str]) -> Result:
         env = svc.get("environment") or {}
         if str(env.get(key)) != str(value):
             bad.append(f"{name}: {key}={env.get(key)!r}")
-    missing = [s for s in services if s not in _services(ctx, services)]
-    bad += [f"{s}: no existe" for s in missing]
+    bad += _absent(ctx, services)
     return not bad, "\n".join(bad)
 
 
@@ -214,6 +220,7 @@ def compose_env_set(ctx: Ctx, keys: list[str], services: list[str]) -> Result:
         for k in keys:
             if not env.get(k):
                 bad.append(f"{name}: falta {k}")
+    bad += _absent(ctx, services)
     return not bad, "\n".join(bad)
 
 
@@ -224,6 +231,7 @@ def compose_volume(ctx: Ctx, target: str, services: list[str]) -> Result:
         targets = [v.get("target") for v in svc.get("volumes", []) if isinstance(v, dict)]
         if target not in targets:
             bad.append(f"{name}: no monta nada en {target}")
+    bad += _absent(ctx, services)
     return not bad, "\n".join(bad)
 
 
@@ -239,12 +247,14 @@ def compose_port(ctx: Ctx, service: str, published: int) -> Result:
 @check("compose_build", lambda services, **_: "los servicios de Airflow usan tu imagen (build)")
 def compose_build(ctx: Ctx, services: list[str]) -> Result:
     bad = [n for n, s in _services(ctx, services).items() if "build" not in s]
+    bad += _absent(ctx, services)
     return not bad, f"sin build (usan una imagen ya hecha): {', '.join(bad)}"
 
 
 @check("compose_healthchecks", lambda services, **_: "cada servicio tiene healthcheck")
 def compose_healthchecks(ctx: Ctx, services: list[str]) -> Result:
     bad = [n for n, s in _services(ctx, services).items() if not s.get("healthcheck")]
+    bad += _absent(ctx, services)
     return not bad, f"sin healthcheck: {', '.join(bad)}"
 
 
@@ -325,7 +335,8 @@ def inspect(ctx: Ctx) -> dict:
             raise DockerError("no pude inspeccionar los DAGs dentro del contenedor:\n"
                               + (p.err or p.out).strip()[-800:])
         ctx.cache["inspect"] = json.loads(m.group(1))
-    return ctx.cache["inspect"]
+    doc: dict = ctx.cache["inspect"]
+    return doc
 
 
 @check("dag_no_import_errors", lambda **_: "ningún DAG tiene errores al importarse")
@@ -337,7 +348,8 @@ def dag_no_import_errors(ctx: Ctx) -> Result:
 
 
 def _dag(ctx: Ctx, dag_id: str) -> dict | None:
-    return inspect(ctx)["dags"].get(dag_id)
+    dag: dict | None = inspect(ctx)["dags"].get(dag_id)
+    return dag
 
 
 @check("dag_exists", lambda dag_id, **_: f"existe el DAG {dag_id}")
@@ -392,7 +404,9 @@ def dag_structure(ctx: Ctx, dag_id: str, tasks: list[str] | None = None,
         elif t not in have:
             bad.append(f"falta la tarea mapeada {t}")
     for t, rule in (trigger_rules or {}).items():
-        if t in have and have[t]["trigger_rule"] != rule:
+        if t not in have:
+            bad.append(f"falta la tarea {t}")
+        elif have[t]["trigger_rule"] != rule:
             bad.append(f"{t} tiene trigger_rule {have[t]['trigger_rule']}, se esperaba {rule}")
     for t, uris in (outlets or {}).items():
         got = have.get(t, {}).get("outlets", [])
@@ -445,7 +459,8 @@ def dag_scheduled_run(ctx: Ctx, dag_id: str, timeout: int = 240,
                                 f"(http://localhost:8080) o los logs del scheduler")
 
 
-@check("backfill_done", lambda dag_id, start, end, **_: f"backfill de {dag_id} del {start} al {end} en success")
+@check("backfill_done", lambda dag_id, start, end, **_:
+       f"backfill de {dag_id} del {start} al {end} en success")
 def backfill_done(ctx: Ctx, dag_id: str, start: str, end: str) -> Result:
     runs = ctx.compose.airflow_json("dags", "list-runs", dag_id)
     back = [r for r in runs if r["run_id"].startswith("backfill__")]
@@ -493,11 +508,13 @@ def tests_catch(ctx: Ctx, label: str, swap: dict[str, str], command: str,
         for src, dst in swap.items():
             target = ctx.workdir / dst
             bak = target.with_name(target.name + ".dagslab-bak")
-            if target.exists():
+            if target.exists() and not bak.exists():  # it exists if a check was killed
                 shutil.copy2(target, bak)
             backups.append((target, bak))
             shutil.copy2(ctx.fixtures / src, target)
         p = ctx.compose.exec("bash", "-c", command, service=service, timeout=600)
+        if p.code in (4, 5, 124, 126, 127):  # pytest usage error, no tests; timeout; no command
+            return False, f"no he podido pasar tus tests:\n{(p.out + p.err).strip()[-800:]}"
         return not p.ok, ("tus tests siguen pasando con el código roto; añade un test que "
                           "compruebe ese comportamiento")
     finally:
@@ -546,7 +563,8 @@ def duckdb_assert(ctx: Ctx, query: str, database: str = ":memory:", expect: str 
     return got == expect, explain or f"la consulta devuelve {got!r}, se esperaba {expect!r}"
 
 
-@check("command_ok", lambda command, **_: f"`{command if isinstance(command, str) else ' '.join(command)}` acaba bien")
+@check("command_ok", lambda command, **_:
+       f"`{command if isinstance(command, str) else ' '.join(command)}` acaba bien")
 def command_ok(ctx: Ctx, command: str | list[str], service: str | None = None,
                timeout: int = 900) -> Result:
     """Run a command in the project folder (host, through bash) or inside a service."""
@@ -563,9 +581,9 @@ def command_ok(ctx: Ctx, command: str | list[str], service: str | None = None,
 @check("dag_recent_success", lambda dag_id, within_hours=26, **_:
        f"{dag_id} tiene un run en success de las últimas {within_hours} h")
 def dag_recent_success(ctx: Ctx, dag_id: str, within_hours: int = 26) -> Result:
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     runs = ctx.compose.airflow_json("dags", "list-runs", dag_id)
-    limit = datetime.now(timezone.utc) - timedelta(hours=within_hours)
+    limit = datetime.now(UTC) - timedelta(hours=within_hours)
     ok = [r for r in runs if r["state"] == "success" and r.get("end_date")
           and datetime.fromisoformat(r["end_date"]) >= limit]
     last = runs[0]["state"] if runs else "ninguno"
@@ -599,7 +617,11 @@ def _norm(text: str) -> list[str]:
 def _compare(got_path: Path, want_path: Path, label: str) -> str | None:
     if not got_path.is_file():
         return f"no existe {label}"
-    got, want = _norm(got_path.read_text()), _norm(want_path.read_text())
+    try:
+        got = _norm(got_path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        return f"{label} no es texto UTF-8"
+    want = _norm(want_path.read_text(encoding="utf-8"))
     if got == want:
         return None
     diff = difflib.unified_diff(want, got, "esperado", "tu salida", lineterm="", n=1)
@@ -613,8 +635,11 @@ def _place(ctx: Ctx, files: dict[str, str], backups: list[tuple[Path, Path | Non
         target = ctx.workdir / dst
         target.parent.mkdir(parents=True, exist_ok=True)
         bak = None
-        if target.exists():
-            bak = target.with_name(target.name + ".dagslab-bak")
+        saved = target.with_name(target.name + ".dagslab-bak")
+        if saved.exists():  # an earlier check was killed: that is still the learner's file
+            bak = saved
+        elif target.exists():
+            bak = saved
             shutil.copy2(target, bak)
         backups.append((target, bak))
         shutil.copy2(ctx.fixtures / src, target)
@@ -734,7 +759,8 @@ def _spark_rows(ctx: Ctx, query: str, service: str | None, python: str) -> list[
     m = re.search(r"^<<<DAGSLAB_ROWS(.*)$", p.out, re.M)
     if not p.ok or not m:
         raise DockerError(f"la consulta de Spark falla:\n{(p.err or p.out).strip()[-800:]}")
-    return json.loads(m.group(1))
+    rows: list[dict[str, Any]] = json.loads(m.group(1))
+    return rows
 
 
 @check("spark_assert", lambda query, **_: f"Spark: {query.strip().splitlines()[0][:100]}")
@@ -781,9 +807,10 @@ def dbt_results(ctx: Ctx, project: str = "dbt", nodes: list[str] | None = None,
     results = doc.get("results", [])
     bad = [f"{r['unique_id']}: {r['status']} {r.get('message') or ''}".strip()
            for r in results if r["status"] not in ("success", "pass", "warn", "no-op")]
-    ran = {r["unique_id"].split(".")[2] for r in results}
-    bad += [f"no se ha ejecutado {n}" for n in nodes or [] if n not in ran]
     tests = sum(r["unique_id"].startswith(("test.", "unit_test.")) for r in results)
+    ran = {r["unique_id"].split(".")[2] for r in results
+           if not r["unique_id"].startswith(("test.", "unit_test."))}
+    bad += [f"no se ha ejecutado {n}" for n in nodes or [] if n not in ran]
     if tests < min_tests:
         bad.append(f"se ejecutaron {tests} tests, se esperaban al menos {min_tests}")
     return not bad, "\n".join(bad)
@@ -811,9 +838,10 @@ def dbt_model(ctx: Ctx, model: str, project: str = "dbt", materialized: str | No
     if contract is not None and enforced != contract:
         bad.append(f"contract.enforced es {enforced}, se esperaba {contract}")
     have = {(n.get("test_metadata") or {}).get("name") for n in nodes.values()
-            if n.get("resource_type") == "test"
-            and uid in (n.get("depends_on") or {}).get("nodes", [])}
+            if n.get("resource_type") == "test" and n.get("attached_node") == uid}
     bad += [f"falta un test {t}" for t in tests or [] if t not in have]
-    parents = {p.split(".")[-1] for p in (node.get("depends_on") or {}).get("nodes", [])}
+    known = {**nodes, **doc.get("sources", {})}  # the id of a versioned model ends in .v2
+    parents = {known[p]["name"] for p in (node.get("depends_on") or {}).get("nodes", [])
+               if p in known}
     bad += [f"no depende de {d} (¿ref() o source()?)" for d in depends_on or [] if d not in parents]
     return not bad, "\n".join(bad)

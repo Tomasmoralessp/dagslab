@@ -70,7 +70,7 @@ class Mission(Strict):
         return v
 
     @model_validator(mode="after")
-    def _shape(self) -> "Mission":
+    def _shape(self) -> Mission:
         if self.guidance == "guided" and not self.steps:
             raise ValueError("a guided mission needs steps")
         if self.guidance != "guided" and not self.criteria:

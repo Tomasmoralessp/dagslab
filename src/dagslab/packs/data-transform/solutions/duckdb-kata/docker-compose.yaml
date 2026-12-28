@@ -1,0 +1,8 @@
+services:
+  duckdb:
+    build: .
+    image: dagslab-duckdb-kata:1
+    user: "${AIRFLOW_UID}:0"
+    init: true
+    volumes:
+      - .:/work

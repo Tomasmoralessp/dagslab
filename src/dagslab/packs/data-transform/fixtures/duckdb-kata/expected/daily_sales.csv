@@ -1,0 +1,16 @@
+business_date,location_id,location_name,tickets,revenue
+2026-12-01,L01,Harbour Grill,7,337.60
+2026-12-01,L02,Old Town Tapas,14,626.80
+2026-12-01,L03,Lagoon Kitchen,10,328.40
+2026-12-02,L01,Harbour Grill,11,447.20
+2026-12-02,L02,Old Town Tapas,11,505.80
+2026-12-02,L03,Lagoon Kitchen,11,391.90
+2026-12-03,L01,Harbour Grill,7,384.90
+2026-12-03,L02,Old Town Tapas,12,499.90
+2026-12-03,L03,Lagoon Kitchen,11,479.70
+2026-12-04,L01,Harbour Grill,11,660.60
+2026-12-04,L02,Old Town Tapas,10,535.00
+2026-12-04,L03,Lagoon Kitchen,10,513.50
+2026-12-05,L01,Harbour Grill,13,694.70
+2026-12-05,L02,Old Town Tapas,12,948.80
+2026-12-05,L03,Lagoon Kitchen,10,346.90

@@ -1,0 +1,147 @@
+schema_version: 1
+id: delta-merge-time-travel
+title: MERGE, un lote malo y vuelta atrás
+level: 3
+track: delta
+guidance: semi
+minutes: 100
+workspace: project
+folder: lakehouse
+lesson: delta
+goal: |
+  Cada noche llega un CSV con los tickets nuevos y los que han cambiado. Mantén con MERGE una tabla
+  Delta que tenga el estado actual de cada ticket. El fichero del 3 de diciembre venía con los importes en
+  céntimos y se cargó igual, y encima llegó otro lote después. Deshaz el desastre sin rehacer la tabla.
+rules:
+  - "Trabajas en ~/dagslab-work/projects/lakehouse con el servicio `spark` de spark-kata. Si empiezas
+    aquí, copia env.example a .env, pon tu `id -u` en AIRFLOW_UID y levántalo."
+  - "Los datos están en data/delta-merge: landing/2026-12-01.csv a landing/2026-12-04.csv (el del 3 es el
+    malo) y fixed/2026-12-03.csv, el bueno que mandaron después. Columnas: ticket_id, location_id,
+    business_date (date), status, total (decimal(10,2)) y updated_at (timestamp)."
+  - "`python /jobs/merge_tickets.py <csv> <tabla>` crea la tabla si no existe, con esas seis columnas, y
+    aplica el lote con un MERGE por ticket_id."
+  - "El mismo ticket puede venir varias veces en un fichero. Vale la fila con el updated_at más reciente."
+  - "Un cambio solo se aplica si su updated_at es posterior al que tiene la tabla. Una fila vieja que
+    llega tarde no pisa a la nueva."
+  - "Un ticket con status void sale de la tabla. Si no estaba, no entra."
+  - "Cada commit guarda en userMetadata el nombre del lote, que es el del fichero sin extensión:
+    2026-12-03. Así DESCRIBE HISTORY dice qué lote hizo cada versión."
+  - "`python /jobs/restore_before.py <tabla> <lote>` busca en el historial la primera versión de ese lote y
+    devuelve la tabla a la versión anterior con RESTORE. Si el lote no está en el historial, o no hay
+    versión anterior, termina con un código distinto de 0 y no toca la tabla."
+  - "La reparación completa es: cargar los cuatro lotes de landing, restore_before con 2026-12-03,
+    cargar fixed/2026-12-03.csv y volver a cargar landing/2026-12-04.csv."
+criteria:
+  - {type: services_healthy, services: [spark]}
+  - type: command_output
+    title: los dos primeros lotes dejan un ticket por fila, con su último estado
+    service: spark
+    command: >-
+      for day in 01 02; do python /jobs/merge_tickets.py /data/delta-merge/landing/2026-12-$day.csv
+      /data/.check/tickets || exit 1; done;
+      python /data/.fixtures/export.py "select ticket_id, location_id, business_date, status, total,
+      updated_at from delta.\`/data/.check/tickets\` order by ticket_id" /data/.check/tickets.csv
+    input: {tools/export.py: data/.fixtures/export.py}
+    clean: ["data/.check/*"]
+    expect: {data/.check/tickets.csv: expected/visible/after-2.csv}
+  - type: delta_history
+    title: los cambios entran con MERGE
+    service: spark
+    table: delta.`/data/.check/tickets`
+    operations: [MERGE]
+    forbidden: [DELETE, UPDATE]
+    explain: el lote entero, con sus altas, cambios y anulaciones, va en un solo MERGE
+  - type: command_output
+    title: tras el lote malo, la reparación deja la tabla correcta, también al repetirla
+    service: spark
+    command: &repair >-
+      cd /data/delta-merge;
+      for day in 01 02 03 04; do python /jobs/merge_tickets.py landing/2026-12-$day.csv
+      /data/.check/tickets || exit 1; done;
+      python /jobs/restore_before.py /data/.check/tickets 2026-12-03 &&
+      python /jobs/merge_tickets.py fixed/2026-12-03.csv /data/.check/tickets &&
+      python /jobs/merge_tickets.py landing/2026-12-04.csv /data/.check/tickets &&
+      python /data/.fixtures/export.py "select ticket_id, location_id, business_date, status, total,
+      updated_at from delta.\`/data/.check/tickets\` order by ticket_id" /data/.check/tickets.csv
+    input: {tools/export.py: data/.fixtures/export.py}
+    clean: ["data/.check/*"]
+    twice: true
+    timeout: 900
+    expect: {data/.check/tickets.csv: expected/visible/after-4.csv}
+  - type: delta_history
+    title: la vuelta atrás es un RESTORE y la historia sigue entera
+    service: spark
+    table: delta.`/data/.check/tickets`
+    operations: [MERGE, RESTORE]
+    min_versions: 8
+    explain: vuelve atrás con RESTORE TABLE, sin borrar ni recrear la tabla
+  - type: command_ok
+    title: restore_before.py avisa si el lote no existe
+    service: spark
+    command: >-
+      if python /jobs/restore_before.py /data/.check/tickets 2030-01-01 >/tmp/restore.log 2>&1; then
+      echo "restore_before.py acabó con código 0 con un lote que no está en el historial"; exit 1; fi
+  - type: command_output
+    title: con otros tickets, lo mismo, y una fila atrasada no pisa a la nueva
+    service: spark
+    command: >-
+      cd /data/.fixtures/raw;
+      for file in landing/2026-12-01 landing/2026-12-02 landing/2026-12-03 landing/2026-12-04; do
+      python /jobs/merge_tickets.py $file.csv /data/.check/tickets || exit 1; done;
+      python /jobs/restore_before.py /data/.check/tickets 2026-12-03 &&
+      python /jobs/merge_tickets.py fixed/2026-12-03.csv /data/.check/tickets &&
+      python /jobs/merge_tickets.py landing/2026-12-04.csv /data/.check/tickets &&
+      python /jobs/merge_tickets.py stale.csv /data/.check/tickets &&
+      python /data/.fixtures/export.py "select ticket_id, location_id, business_date, status, total,
+      updated_at from delta.\`/data/.check/tickets\` order by ticket_id" /data/.check/tickets.csv
+    input:
+      tools/export.py: data/.fixtures/export.py
+      variants/raw/landing/2026-12-01.csv: data/.fixtures/raw/landing/2026-12-01.csv
+      variants/raw/landing/2026-12-02.csv: data/.fixtures/raw/landing/2026-12-02.csv
+      variants/raw/landing/2026-12-03.csv: data/.fixtures/raw/landing/2026-12-03.csv
+      variants/raw/landing/2026-12-04.csv: data/.fixtures/raw/landing/2026-12-04.csv
+      variants/raw/fixed/2026-12-03.csv: data/.fixtures/raw/fixed/2026-12-03.csv
+      variants/raw/stale.csv: data/.fixtures/raw/stale.csv
+    clean: ["data/.check/*"]
+    timeout: 900
+    expect: {data/.check/tickets.csv: expected/variant/after-4.csv}
+hints:
+  - |
+    Primero el origen, luego el MERGE. Si dos filas del lote encajan con el mismo ticket, Delta se niega a
+    elegir por ti. Y piensa por qué cargar el fichero bueno encima del malo no arregla nada: compara el
+    updated_at de los dos.
+  - |
+    Herramientas: `row_number()` sobre una ventana para deduplicar, `createOrReplaceTempView` para usar el
+    lote desde SQL, `create table if not exists delta.`ruta` (...) using delta`. Un MERGE admite varias
+    cláusulas `when matched and <condición>`. La nota del commit es la configuración
+    `spark.databricks.delta.commitInfo.userMetadata`, y `describe history` la devuelve como columna.
+  - |
+    Esqueleto del MERGE:
+      merge into delta.`tabla` t using cambios s on <misma clave>
+      when matched and <s es más nueva> and <anulado> then ...
+      when matched and <s es más nueva> then ...
+      when not matched and <no anulado> then ...
+    Esqueleto de restore_before.py:
+      versión = la menor de describe history donde userMetadata es el lote
+      si no hay, o es la 0: sys.exit("mensaje")
+      restore table delta.`tabla` to version as of <la anterior>
+reading:
+  - title: MERGE en Delta (deduplicar, borrar, condiciones)
+    url: https://docs.delta.io/delta-update/
+  - title: Historial y RESTORE
+    url: https://docs.delta.io/delta-utility/
+  - title: Metadatos de usuario en los commits
+    url: https://docs.delta.io/delta-batch/
+  - title: Trabajar con el historial de una tabla (Databricks)
+    url: https://docs.databricks.com/aws/en/delta/history
+expected: |
+  `describe history` de la tabla, de la más nueva a la más vieja:
+    MERGE    2026-12-04
+    MERGE    2026-12-03   (el bueno)
+    RESTORE
+    MERGE    2026-12-04
+    MERGE    2026-12-03   (el malo)
+    MERGE    2026-12-02
+    MERGE    2026-12-01
+    CREATE TABLE
+  Y una fila por ticket vivo, sin ningún total cien veces mayor de lo normal.

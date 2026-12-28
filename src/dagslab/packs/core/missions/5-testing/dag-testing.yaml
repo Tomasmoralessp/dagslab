@@ -83,3 +83,8 @@ reading:
   url: https://airflow.apache.org/docs/apache-airflow/3.4.1/best-practices.html#testing-a-dag
 - title: 'pytest: monkeypatch'
   url: https://docs.pytest.org/en/stable/how-to/monkeypatch.html
+expected: |
+  docker compose exec airflow-scheduler python -m pytest -q /opt/airflow/tests
+  Todos los tests en verde con tu código. Al menos uno en rojo si quitas la paginación o los
+  reintentos del hook, cambias el orden del operador, rompes la ruta de serialize() o un DAG
+  deja de importar.

@@ -103,3 +103,13 @@ reading:
   url: https://airflow.apache.org/docs/apache-airflow/3.4.1/authoring-and-scheduling/connections.html
 - title: Plugins (módulos en plugins/)
   url: https://airflow.apache.org/docs/apache-airflow/3.4.1/administration-and-deployment/modules_management.html
+expected: |
+  data/output/shop/
+    2026-12-07.csv    (lo escribe el run del 8)
+    2026-12-08.csv
+    ...
+  Cada fichero con los pedidos actualizados ese día:
+    id,customer,amount,status,updated_at
+    A0018,bruno,232.13,paid,2026-12-07T00:00:00Z
+    A0045,elena,47.98,paid,2026-12-07T00:00:00Z
+    ...

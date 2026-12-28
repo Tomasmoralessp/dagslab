@@ -11,6 +11,7 @@ tracks:
   - {id: components, title: "Componentes propios"}
   - {id: testing, title: "Testing"}
   - {id: clean-dags, title: "DAGs limpios"}
+  - {id: incidents, title: "Incidentes"}
 order:
   - stack-from-scratch
   - first-taskflow
@@ -21,3 +22,7 @@ order:
   - shop-api
   - deferrable-sensor
   - dag-testing
+  - broken-connection
+  - stuck-sensor
+  - backfill-duplicates
+  - upstream-schema-change

@@ -22,7 +22,7 @@ from .banner import BLUE, GRAY, logo
 from .checks.engine import CheckResult, Report, run_mission
 from .loader import LoadedMission, Pack, find, load_all
 from .models import GUIDANCE_LABEL, GUIDANCE_MARK
-from .paths import LESSONS_DIR, work_dir
+from .paths import BUNDLED_PACKS, LESSONS_DIR, work_dir
 from .progress import Progress
 from .runner import run
 from .workspace import mission_dir, prepare
@@ -375,99 +375,21 @@ def solution(mission: Optional[str] = typer.Argument(None),
 
 # -- validate (authors) -----------------------------------------------------------------------
 
-def _copy_solution(src: Path, dst: Path) -> None:
-    for f in src.rglob("*"):
-        if f.is_file() and not f.name.startswith("_"):
-            t = dst / f.relative_to(src)
-            t.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(f, t)
-
-
 @app.command()
 def validate(mission: Optional[str] = typer.Option(None, "--mission", "-m"),
-             keep: bool = typer.Option(False, "--keep", help="no parar el stack al acabar")) -> None:
+             pack: Optional[str] = typer.Option(None, "--pack", "-p", help="solo este pack"),
+             keep: bool = typer.Option(False, "--keep", help="no parar el último stack al acabar")) -> None:
     """(Autores) Pasa las soluciones de referencia por sus checks, en un stack temporal."""
+    from .validation import validate_missions
     packs = _load()
-    targets = [lm for p in packs for lm in p.missions if mission in (None, lm.id, lm.global_id)
+    targets = [lm for p in packs for lm in p.missions
+               if mission in (None, lm.id, lm.global_id) and pack in (None, p.name)
                and lm.solution.is_dir()]  # free missions of personal packs have no solution
     if not targets:
-        console.print(f"[red]no hay misiones que validar[/]")
+        console.print("[red]no hay misiones que validar[/]")
         raise typer.Exit(1)
-    if not _port_free(8080):
-        console.print("[red]El puerto 8080 está ocupado.[/] Para tu stack del lab antes de validar.")
+    if not validate_missions(packs, targets, console, _print_report, keep=keep):
         raise typer.Exit(1)
-    base = Path(tempfile.mkdtemp(prefix="dagslab-validate-"))
-    failures = 0
-    lab_up: Path | None = None
-    try:
-        for lm in targets:
-            workdir = base / ("lab" if lm.mission.workspace == "lab" else lm.id)
-            workdir.mkdir(parents=True, exist_ok=True)
-            if lm.mission.workspace == "lab":
-                # lab missions build on each other: the stack is the first one's solution
-                first = find(packs, "core/stack-from-scratch")
-                if first and not (workdir / "docker-compose.yaml").exists():
-                    _copy_solution(first.solution, workdir)
-            for dep in lm.mission.builds_on:
-                d = find(packs, f"{lm.pack.name}/{dep}")
-                if d is None:
-                    continue
-                if (d.fixtures / "start").is_dir():
-                    _copy_solution(d.fixtures / "start", workdir)
-                _copy_solution(d.solution, workdir)
-            start = lm.fixtures / "start"
-            if start.is_dir():
-                _copy_solution(start, workdir)
-            _copy_solution(lm.solution, workdir)
-            for d in ("dags", "logs", "plugins", "data"):
-                (workdir / d).mkdir(exist_ok=True)
-            example = workdir / "env.example"
-            if example.exists():  # add keys that later missions introduce
-                env = workdir / ".env"
-                have = env.read_text() if env.exists() else ""
-                keys = {ln.split("=", 1)[0] for ln in have.splitlines() if "=" in ln}
-                extra = [ln for ln in example.read_text().splitlines()
-                         if "=" in ln and ln.split("=", 1)[0] not in keys]
-                if extra:
-                    env.write_text(have + ("" if not have or have.endswith("\n") else "\n")
-                                   + "\n".join(extra) + "\n")
-            console.print(Rule(f"{lm.global_id}", style=BLUE))
-            if True:  # every mission may add services; up is a no-op when nothing changed
-                with console.status("docker compose up --build --wait ..."):
-                    p = run(["docker", "compose", "up", "-d", "--build", "--wait",
-                             "--wait-timeout", "300"], cwd=workdir, timeout=900)
-                if not p.ok:
-                    console.print(f"{FAIL} el stack no arranca:\n{(p.err + p.out).strip()[-1500:]}")
-                    failures += 1
-                    continue
-                lab_up = workdir
-            before = lm.solution / "_before_check.sh"
-            if before.is_file():
-                with console.status("preparando (_before_check.sh) ..."):
-                    p = run(["bash", str(before)], cwd=workdir, timeout=900)
-                if not p.ok:
-                    console.print(f"{FAIL} _before_check.sh falló:\n{(p.err or p.out)[-1500:]}")
-                    failures += 1
-                    continue
-            with console.status("comprobando ..."):
-                report = run_mission(lm.mission, workdir, lm.fixtures)
-            _print_report(lm, report)
-            if not report.passed:
-                failures += 1
-    finally:
-        if lab_up and not keep:
-            with console.status("docker compose down -v ..."):
-                for d in base.iterdir():
-                    if (d / "docker-compose.yaml").is_file():
-                        run(["docker", "compose", "down", "-v", "--remove-orphans"], cwd=d, timeout=300)
-            shutil.rmtree(base, ignore_errors=True)
-        elif keep:
-            console.print(f"[dim]stack temporal en {base}[/]")
-    console.print()
-    if failures:
-        console.print(f"[red]{failures} misión(es) con fallos[/]")
-        raise typer.Exit(1)
-    console.print(f"[green]{len(targets)}/{len(targets)} misiones OK[/]")
 
 
 # -- packs ---------------------------------------------------------------------------------------
@@ -529,8 +451,8 @@ def pack_install(source: str = typer.Argument(..., help="carpeta o URL de git"),
         except LoadError as e:
             console.print(f"[red]{e}[/]")
             raise typer.Exit(1)
-        if pack.name == "core":
-            console.print("[red]un pack no puede llamarse core[/]")
+        if pack.name in BUNDLED_PACKS:
+            console.print(f"[red]{pack.name} es un pack incluido en dagslab: usa otro nombre[/]")
             raise typer.Exit(1)
         console.print(f"Pack [bold]{pack.name}[/] {pack.manifest.version}: "
                       f"{len(pack.missions)} misiones")

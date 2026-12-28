@@ -1,0 +1,19 @@
+name: data-lake
+version: 0.1.0
+description: Spark y Delta Lake en local, orientado al examen Databricks Data Engineer Associate.
+authors: [dagslab]
+license: MIT
+tracks:
+  - {id: spark, title: "Spark"}
+  - {id: delta, title: "Delta Lake"}
+  - {id: ingestion, title: "Ingesta incremental"}
+  - {id: lakehouse, title: "Lakehouse"}
+order:
+  - spark-kata
+  - delta-kata
+  - delta-merge-time-travel
+  - delta-schema-evolution
+  - incremental-ingest
+  - delta-optimize
+  - medallion
+  - lakehouse-from-airflow

@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-CORE_PACK_DIR = Path(__file__).parent / "packs" / "core"
+BUNDLED_PACKS_DIR = Path(__file__).parent / "packs"
+BUNDLED_PACKS = ("core", "data-transform", "data-lake")  # curriculum order
+CORE_PACK_DIR = BUNDLED_PACKS_DIR / "core"
 LESSONS_DIR = Path(__file__).parent / "lessons"
 
 

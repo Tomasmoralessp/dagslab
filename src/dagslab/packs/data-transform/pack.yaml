@@ -1,0 +1,20 @@
+name: data-transform
+version: 0.1.0
+description: SQL analítico, dbt orquestado con Airflow y calidad de datos.
+authors: [dagslab]
+license: MIT
+tracks:
+  - {id: duckdb-sql, title: "SQL analítico con DuckDB"}
+  - {id: dbt, title: "dbt"}
+  - {id: quality, title: "Calidad de datos"}
+  - {id: closing, title: "Cierre"}
+order:
+  - duckdb-kata
+  - sql-window-dedup
+  - sql-scd2
+  - kimball-star
+  - dbt-kata
+  - dbt-incremental-snapshots
+  - dbt-from-airflow
+  - data-contracts
+  - billing-warehouse

@@ -1,4 +1,6 @@
 __pycache__/
+.data/
+.claude/
 *.egg-info/
 .venv/
 build/

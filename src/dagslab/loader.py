@@ -1,4 +1,4 @@
-"""Load packs: the bundled core pack plus installed packs in <data_dir>/packs."""
+"""Load packs: the bundled packs plus installed packs in <data_dir>/packs."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import yaml
 from pydantic import ValidationError
 
 from .models import Mission, PackManifest
-from .paths import CORE_PACK_DIR, packs_dir
+from .paths import BUNDLED_PACKS, BUNDLED_PACKS_DIR, packs_dir
 
 
 class LoadError(Exception):
@@ -100,7 +100,7 @@ def load_pack(root: Path) -> Pack:
 
 
 def load_all(extra: list[Path] | None = None) -> tuple[list[Pack], list[str]]:
-    roots = [CORE_PACK_DIR]
+    roots = [BUNDLED_PACKS_DIR / name for name in BUNDLED_PACKS]
     installed = packs_dir()
     if installed.is_dir():
         roots += sorted(p for p in installed.iterdir() if (p / "pack.yaml").is_file())
@@ -114,7 +114,18 @@ def load_all(extra: list[Path] | None = None) -> tuple[list[Pack], list[str]]:
             continue
         packs.append(p)
         errors += [f"{p.name}: {e}" for e in p.errors]
+    errors += id_conflicts(packs)
     return packs, errors
+
+
+def id_conflicts(packs: list[Pack]) -> list[str]:
+    """Mission ids used by more than one pack: the bare id would only reach the first one."""
+    owners: dict[str, list[str]] = {}
+    for p in packs:
+        for lm in p.missions:
+            owners.setdefault(lm.id, []).append(p.name)
+    return [f"id repetido {mid!r} en {', '.join(names)}: usa <pack>/{mid}"
+            for mid, names in owners.items() if len(names) > 1]
 
 
 def find(packs: list[Pack], ref: str) -> LoadedMission | None:

@@ -34,7 +34,10 @@ create = SQLExecuteQueryOperator(task_id="create", conn_id="warehouse", sql="sch
 - `sql` puede ser una cadena o un fichero `.sql` (se busca en `template_searchpath`) y se
   renderiza con Jinja: `{{ ds }}` funciona dentro del SQL.
 - Para lógica en Python, el hook: `PostgresHook(postgres_conn_id="warehouse")` con
-  `get_records`, `get_first`, `insert_rows` o `get_conn()` (psycopg2).
+  `get_records`, `get_first`, `insert_rows` o `get_conn()`. En Airflow 3.4 esa
+  conexión es de **psycopg 3**: `with hook.get_conn() as conn:` hace commit al salir (o
+  rollback si algo falla) y además la cierra. En psycopg2, que verás en código antiguo, no
+  la cerraba.
 
 ## Cargas idempotentes
 

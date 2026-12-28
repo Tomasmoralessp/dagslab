@@ -14,7 +14,7 @@ goal: |
 rules:
 - Solo cuentan los envíos con status == delivered y shipped_on == ds.
 - 'extract: devuelve esas filas. has_shipments (@task.short_circuit): si no hay ninguna, el resto
-  del DAG se salta y no se escribe nada.'
+  del DAG se salta y no se escribe nada. De ella cuelgan directamente regions, stats e is_monday.'
 - 'regions: lista ordenada de regiones del día. write_region es una tarea mapeada (.expand) por
   región: escribe data/output/shipments/<ds>/<region>.csv con shipment_id,weight_kg (weight_kg
   tal cual viene), ordenado por shipment_id.'
@@ -22,8 +22,10 @@ rules:
   los recibe por separado y escribe data/output/shipments/<ds>/summary.csv con cabecera shipments,total_kg.
 - 'is_monday (@task.branch): los lunes sigue por weekly_rollup, el resto de días por skip_rollup.
   weekly_rollup escribe data/output/shipments/<ds>/weekly.csv con region,shipments,total_kg de
-  los entregados en los 7 días que acaban en ds, por región ascendente.'
-- done se ejecuta tras la rama que toque (piensa en su trigger_rule).
+  los entregados en los 7 días que acaban en ds (incluido), por región ascendente y con total_kg
+  a 2 decimales.'
+- done va detrás de las dos ramas y se ejecuta si ninguna falló y al menos una acabó bien (busca
+  la trigger_rule que dice justo eso).
 - 'Tags: dagslab. schedule=None.'
 criteria:
 - type: dag_no_import_errors

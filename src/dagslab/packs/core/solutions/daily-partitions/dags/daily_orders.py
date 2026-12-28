@@ -5,8 +5,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from airflow.sdk import dag, task
-from airflow.timetables.interval import CronDataIntervalTimetable
+from airflow.sdk import CronDataIntervalTimetable, dag, task
 
 DATA = Path("/opt/airflow/data")
 

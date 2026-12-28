@@ -67,6 +67,38 @@ services:
 
 `docker compose config` te enseña el resultado ya resuelto. Úsalo cuando dudes.
 
+## El `.env` y AIRFLOW_UID
+
+`.env` guarda lo que cambia de una máquina a otra y lo que es secreto. Son valores ya
+escritos, no comandos:
+
+```bash
+AIRFLOW_UID=501                  # lo que imprime `id -u` en tu máquina
+POSTGRES_PASSWORD=una-contraseña
+AIRFLOW_JWT_SECRET=...           # openssl rand -hex 32
+```
+
+La imagen trae un usuario `airflow` con UID 50000, pero `dags/`, `logs/` y `data/` son
+carpetas de tu máquina montadas dentro del contenedor (*bind mounts*). Con
+`user: "${AIRFLOW_UID}:0"` los contenedores corren con tu UID. El grupo tiene que ser 0,
+porque la imagen da permisos a ese grupo.
+
+| | Linux | macOS (Docker Desktop) |
+|---|---|---|
+| Permisos del bind mount | los reales: manda el UID | los traduce la máquina virtual |
+| `id -u` suele dar | 1000 | 501 |
+| Con `AIRFLOW_UID=50000` | `Permission denied` en `logs/` y `data/` | suele funcionar |
+| Si la carpeta no existe | Docker la crea como root | se crea con tu usuario |
+
+Pon siempre el resultado de `id -u` y el mismo compose sirve en los dos. Si en Linux ya
+tienes carpetas de otro usuario, arréglalas con
+`sudo chown -R "$(id -u)" dags logs plugins data`.
+
+## La conexión a la base de datos
+
+`AIRFLOW__DATABASE__SQL_ALCHEMY_CONN` empieza por `postgresql+psycopg://`. Desde Airflow
+3.4 el driver por defecto es psycopg 3. En stacks antiguos verás `postgresql+psycopg2://`.
+
 ## Arranque ordenado
 
 `depends_on` con condiciones:
@@ -79,6 +111,8 @@ Sin healthchecks, "arrancado" solo significa "el proceso existe", no "funciona".
 ## Errores típicos
 
 - Escribir contraseñas en el compose. Van en `.env` con `${VAR}`, y `.env` en `.gitignore`.
+- Copiar el `.env` de otra máquina con un `AIRFLOW_UID` que no es el tuyo. En Linux, las
+  tareas y el scheduler no podrán escribir sus logs.
 - Olvidar el JWT secret compartido: las tareas fallan al hablar con la execution API.
 - Montar `dags/` solo en algunos servicios. Todos los de Airflow necesitan los mismos
   volúmenes.

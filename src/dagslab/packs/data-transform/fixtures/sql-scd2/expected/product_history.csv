@@ -1,0 +1,20 @@
+product_id,name,category,unit_price,vat_rate,valid_from,valid_to,is_current
+P001,Espresso,drinks,1.50,0.07,2026-12-01,2026-12-04,false
+P001,Espresso,drinks,1.70,0.07,2026-12-04,,true
+P002,Still Water,drinks,1.80,0.07,2026-12-01,,true
+P003,Draft Beer,drinks,2.80,0.07,2026-12-01,,true
+P004,House Wine,drinks,3.50,0.07,2026-12-01,2026-12-04,false
+P004,House Wine,drinks,3.60,0.07,2026-12-04,,true
+P005,Wrinkled Potatoes,starters,6.50,0.07,2026-12-01,,true
+P006,Grilled Cheese,starters,7.90,0.07,2026-12-01,,true
+P007,Garden Salad,starters,8.50,0.07,2026-12-01,2026-12-04,false
+P007,Garden Salad,starters,8.80,0.07,2026-12-04,,true
+P008,Beef Burger,mains,12.90,0.07,2026-12-01,,true
+P009,Grilled Octopus,mains,18.90,0.07,2026-12-01,,true
+P010,Fish of the Day,mains,17.50,0.07,2026-12-01,2026-12-04,false
+P010,Fish of the Day,mains,17.80,0.07,2026-12-04,,true
+P011,Mushroom Rice,mains,13.90,0.07,2026-12-01,,true
+P012,Honey Cake,desserts,5.90,0.07,2026-12-01,,true
+P013,Ice Cream,desserts,4.50,0.07,2026-12-01,2026-12-04,false
+P013,Ice Cream,desserts,4.80,0.07,2026-12-04,,true
+P014,Tote Bag,merchandise,12.00,0.15,2026-12-01,2026-12-05,false

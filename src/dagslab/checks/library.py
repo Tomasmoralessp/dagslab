@@ -310,8 +310,8 @@ def http_json(ctx: Ctx, url: str, expect: dict[str, Any] | None = None) -> Resul
 
 
 @check("python_import", lambda module, **_: f"`import {module}` funciona dentro de tu imagen")
-def python_import(ctx: Ctx, module: str) -> Result:
-    p = ctx.compose.exec("python", "-c", f"import {module}")
+def python_import(ctx: Ctx, module: str, service: str | None = None) -> Result:
+    p = ctx.compose.exec("python", "-c", f"import {module}", service=service)
     return p.ok, (p.err or p.out).strip()[-400:]
 
 
@@ -534,11 +534,12 @@ def sql_assert(ctx: Ctx, service: str, query: str, expect: str = "t", engine: st
 
 @check("duckdb_assert", lambda query, **_: f"DuckDB: {query.strip().splitlines()[0][:100]}")
 def duckdb_assert(ctx: Ctx, query: str, database: str = ":memory:", expect: str = "True",
-                  explain: str = "") -> Result:
-    """Run a DuckDB query inside the Airflow image (paths as the container sees them)."""
+                  explain: str = "", service: str | None = None) -> Result:
+    """Run a DuckDB query inside the Airflow image, or in another service that has duckdb
+    (paths as the container sees them)."""
     code = ("import duckdb,sys; con=duckdb.connect(sys.argv[1], read_only=sys.argv[1]!=':memory:');"
             "print(con.execute(sys.argv[2]).fetchone()[0])")
-    p = ctx.compose.exec("python", "-c", code, database, query, timeout=180)
+    p = ctx.compose.exec("python", "-c", code, database, query, service=service, timeout=180)
     if not p.ok:
         return False, f"la consulta falla:\n{(p.err or p.out).strip()[-600:]}"
     got = p.out.strip().splitlines()[-1] if p.out.strip() else ""
@@ -605,6 +606,28 @@ def _compare(got_path: Path, want_path: Path, label: str) -> str | None:
     return f"{label} no coincide:\n" + "\n".join(list(diff)[:20])
 
 
+def _place(ctx: Ctx, files: dict[str, str], backups: list[tuple[Path, Path | None]]) -> None:
+    """Copy fixtures over the learner's files. `backups` is filled as it goes, so that a
+    failure half way can still be undone with `_restore`."""
+    for src, dst in files.items():
+        target = ctx.workdir / dst
+        target.parent.mkdir(parents=True, exist_ok=True)
+        bak = None
+        if target.exists():
+            bak = target.with_name(target.name + ".dagslab-bak")
+            shutil.copy2(target, bak)
+        backups.append((target, bak))
+        shutil.copy2(ctx.fixtures / src, target)
+
+
+def _restore(backups: list[tuple[Path, Path | None]]) -> None:
+    for target, bak in backups:
+        if bak is not None:
+            shutil.move(bak, target)
+        else:
+            target.unlink(missing_ok=True)
+
+
 def _arrive_later(ctx: Ctx, files: dict[str, str], delay: float) -> threading.Timer:
     def place() -> None:
         for src, dst in files.items():
@@ -630,15 +653,7 @@ def dag_output(ctx: Ctx, dag_id: str, dates: list[str], expect: dict[str, str] |
     expect = expect or {}
     timer = None
     try:
-        for src, dst in (input or {}).items():
-            target = ctx.workdir / dst
-            target.parent.mkdir(parents=True, exist_ok=True)
-            bak = None
-            if target.exists():
-                bak = target.with_name(target.name + ".dagslab-bak")
-                shutil.copy2(target, bak)
-            backups.append((target, bak))
-            shutil.copy2(ctx.fixtures / src, target)
+        _place(ctx, input or {}, backups)
         for pattern in clean or []:
             for p in ctx.workdir.glob(pattern):
                 shutil.rmtree(p) if p.is_dir() else p.unlink()
@@ -669,11 +684,136 @@ def dag_output(ctx: Ctx, dag_id: str, dates: list[str], expect: dict[str, str] |
             timer.cancel()
         for dst in (arrive_later or {}).values():
             (ctx.workdir / dst).unlink(missing_ok=True)
-        for target, bak in backups:
-            if bak is not None:
-                shutil.move(bak, target)
-            elif target.exists():
-                target.unlink()
+        _restore(backups)
         for pattern in clean or []:
             for p in ctx.workdir.glob(pattern):
                 shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+
+
+@check("command_output", lambda command, **_: f"`{command}` produce la salida esperada")
+def command_output(ctx: Ctx, command: str, service: str, expect: dict[str, str],
+                   input: dict[str, str] | None = None, clean: list[str] | None = None,
+                   twice: bool = False, timeout: int = 600) -> Result:
+    """`dag_output` for katas, without Airflow: place inputs, clean outputs, run a command
+    inside a service (twice if asked, to prove idempotency), compare the files it writes
+    with fixtures and restore the inputs. Outputs are left for the learner to look at."""
+    backups: list[tuple[Path, Path | None]] = []
+    try:
+        _place(ctx, input or {}, backups)
+        for pattern in clean or []:
+            for p in ctx.workdir.glob(pattern):
+                shutil.rmtree(p) if p.is_dir() else p.unlink()
+        for attempt in range(2 if twice else 1):
+            r = ctx.compose.exec("bash", "-c", command, service=service, timeout=timeout)
+            if not r.ok:
+                return False, f"el comando falla:\n{(r.out + r.err).strip()[-1200:]}"
+            for got, want in expect.items():
+                problem = _compare(ctx.workdir / got, ctx.fixtures / want, got)
+                if problem:
+                    prefix = "al ejecutarlo dos veces (¿no es idempotente?), " if attempt else ""
+                    return False, prefix + problem
+        return True, ""
+    finally:
+        _restore(backups)
+
+
+# -- Spark and Delta Lake ------------------------------------------------------------
+
+_SPARK_CODE = """
+import json, sys
+from pyspark.sql import SparkSession
+spark = SparkSession.builder.getOrCreate()
+rows = [r.asDict() for r in spark.sql(sys.argv[1]).collect()]
+print("<<<DAGSLAB_ROWS" + json.dumps(rows, default=str))
+"""
+
+
+def _spark_rows(ctx: Ctx, query: str, service: str | None, python: str) -> list[dict[str, Any]]:
+    """Run Spark SQL with the service's own Python; SPARK_REMOTE picks a Connect server."""
+    p = ctx.compose.exec(python, "-c", _SPARK_CODE, query, service=service, timeout=300)
+    m = re.search(r"^<<<DAGSLAB_ROWS(.*)$", p.out, re.M)
+    if not p.ok or not m:
+        raise DockerError(f"la consulta de Spark falla:\n{(p.err or p.out).strip()[-800:]}")
+    return json.loads(m.group(1))
+
+
+@check("spark_assert", lambda query, **_: f"Spark: {query.strip().splitlines()[0][:100]}")
+def spark_assert(ctx: Ctx, query: str, expect: str = "true", service: str | None = None,
+                 python: str = "python", explain: str = "") -> Result:
+    """The single value returned by a Spark SQL query must equal `expect` (booleans are
+    true/false). Name Delta tables by path: delta.`/path/to/table`."""
+    rows = _spark_rows(ctx, query, service, python)
+    value = next(iter(rows[0].values())) if rows else None
+    got = str(value).lower() if isinstance(value, bool) else str(value)
+    return got == expect, explain or f"la consulta devuelve {got!r}, se esperaba {expect!r}"
+
+
+@check("delta_history", lambda table, **_: f"el historial de {table} es el esperado")
+def delta_history(ctx: Ctx, table: str, operations: list[str] | None = None,
+                  forbidden: list[str] | None = None, min_versions: int = 1,
+                  service: str | None = None, python: str = "python",
+                  explain: str = "") -> Result:
+    """Look at DESCRIBE HISTORY: operations that must (or must not) appear."""
+    rows = _spark_rows(ctx, f"describe history {table}", service, python)
+    seen = [str(r["operation"]) for r in rows]
+    bad = [f"falta una operación {op}" for op in operations or [] if op not in seen]
+    bad += [f"no debería haber {op}" for op in forbidden or [] if op in seen]
+    if len(rows) < min_versions:
+        bad.append(f"tiene {len(rows)} versiones, se esperaban al menos {min_versions}")
+    detail = "\n".join([*bad, f"historial: {', '.join(reversed(seen)) or 'vacío'}"])
+    return not bad, f"{explain}\n{detail}" if explain else detail
+
+
+# -- dbt -------------------------------------------------------------------------------
+
+def _dbt_artifact(ctx: Ctx, project: str, name: str) -> dict | None:
+    text = _read(ctx, f"{project}/target/{name}")
+    return json.loads(text) if text is not None else None
+
+
+@check("dbt_results", lambda **_: "el último `dbt build` acabó sin errores")
+def dbt_results(ctx: Ctx, project: str = "dbt", nodes: list[str] | None = None,
+                min_tests: int = 0) -> Result:
+    """Read target/run_results.json: nothing failed, `nodes` (by name) ran, enough tests."""
+    doc = _dbt_artifact(ctx, project, "run_results.json")
+    if doc is None:
+        return False, f"no existe {project}/target/run_results.json: ¿has ejecutado `dbt build`?"
+    results = doc.get("results", [])
+    bad = [f"{r['unique_id']}: {r['status']} {r.get('message') or ''}".strip()
+           for r in results if r["status"] not in ("success", "pass", "warn", "no-op")]
+    ran = {r["unique_id"].split(".")[2] for r in results}
+    bad += [f"no se ha ejecutado {n}" for n in nodes or [] if n not in ran]
+    tests = sum(r["unique_id"].startswith(("test.", "unit_test.")) for r in results)
+    if tests < min_tests:
+        bad.append(f"se ejecutaron {tests} tests, se esperaban al menos {min_tests}")
+    return not bad, "\n".join(bad)
+
+
+@check("dbt_model", lambda model, **_: f"el modelo {model} está bien definido en dbt")
+def dbt_model(ctx: Ctx, model: str, project: str = "dbt", materialized: str | None = None,
+              contract: bool | None = None, tests: list[str] | None = None,
+              depends_on: list[str] | None = None) -> Result:
+    """Read target/manifest.json. `model` may be a snapshot; `tests` are generic test names
+    (unique, not_null, relationships...); `depends_on` are model, source or snapshot names."""
+    doc = _dbt_artifact(ctx, project, "manifest.json")
+    if doc is None:
+        return False, f"no existe {project}/target/manifest.json: ¿has ejecutado `dbt build`?"
+    nodes = doc.get("nodes", {})
+    uid = next((k for k, n in nodes.items() if n.get("name") == model
+                and n.get("resource_type") in ("model", "snapshot")), None)
+    if uid is None:
+        return False, f"dbt no conoce ningún modelo ni snapshot {model}"
+    node, bad = nodes[uid], []
+    config = node.get("config") or {}
+    if materialized is not None and config.get("materialized") != materialized:
+        bad.append(f"materialized es {config.get('materialized')}, se esperaba {materialized}")
+    enforced = bool((config.get("contract") or {}).get("enforced"))
+    if contract is not None and enforced != contract:
+        bad.append(f"contract.enforced es {enforced}, se esperaba {contract}")
+    have = {(n.get("test_metadata") or {}).get("name") for n in nodes.values()
+            if n.get("resource_type") == "test"
+            and uid in (n.get("depends_on") or {}).get("nodes", [])}
+    bad += [f"falta un test {t}" for t in tests or [] if t not in have]
+    parents = {p.split(".")[-1] for p in (node.get("depends_on") or {}).get("nodes", [])}
+    bad += [f"no depende de {d} (¿ref() o source()?)" for d in depends_on or [] if d not in parents]
+    return not bad, "\n".join(bad)

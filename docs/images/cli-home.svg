@@ -1,4 +1,4 @@
-<svg class="rich-terminal" viewBox="0 0 1287 367.2" xmlns="http://www.w3.org/2000/svg">
+<svg class="rich-terminal" viewBox="0 0 1238 489.2" xmlns="http://www.w3.org/2000/svg">
     <!-- Generated with Rich https://www.textualize.io -->
     <style>
 
@@ -19,96 +19,113 @@
         font-weight: 700;
     }
 
-    .terminal-643128884-matrix {
+    .dagslab-home-matrix {
         font-family: Fira Code, monospace;
         font-size: 20px;
         line-height: 24.4px;
         font-variant-east-asian: full-width;
     }
 
-    .terminal-643128884-title {
+    .dagslab-home-title {
         font-size: 18px;
         font-weight: bold;
         font-family: arial;
     }
 
-    .terminal-643128884-r1 { fill: #8a8f98 }
-.terminal-643128884-r2 { fill: #c5c8c6 }
-.terminal-643128884-r3 { fill: #f2f4f8;font-weight: bold }
-.terminal-643128884-r4 { fill: #2f8cff;font-weight: bold }
-.terminal-643128884-r5 { fill: #f2f4f8 }
-.terminal-643128884-r6 { fill: #2f8cff }
-.terminal-643128884-r7 { fill: #8a8f98;font-weight: bold }
-.terminal-643128884-r8 { fill: #4a4f58 }
-.terminal-643128884-r9 { fill: #c5c8c6;font-weight: bold }
-.terminal-643128884-r10 { fill: #868887 }
+    .dagslab-home-r1 { fill: #7d7d7d }
+.dagslab-home-r2 { fill: #d9d9d9 }
+.dagslab-home-r3 { fill: #d9d9d9;font-weight: bold }
+.dagslab-home-r4 { fill: #2f8cff;font-weight: bold }
+.dagslab-home-r5 { fill: #2f8cff }
+.dagslab-home-r6 { fill: #7d7d7d;font-weight: bold }
+.dagslab-home-r7 { fill: #388e40 }
     </style>
 
     <defs>
-    <clipPath id="terminal-643128884-clip-terminal">
-      <rect x="0" y="0" width="1267.8" height="316.2" />
+    <clipPath id="dagslab-home-clip-terminal">
+      <rect x="0" y="0" width="1219.0" height="438.2" />
     </clipPath>
-    <clipPath id="terminal-643128884-line-0">
-    <rect x="0" y="1.5" width="1268.8" height="24.65"/>
+    <clipPath id="dagslab-home-line-0">
+    <rect x="0" y="1.5" width="1220" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-643128884-line-1">
-    <rect x="0" y="25.9" width="1268.8" height="24.65"/>
+<clipPath id="dagslab-home-line-1">
+    <rect x="0" y="25.9" width="1220" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-643128884-line-2">
-    <rect x="0" y="50.3" width="1268.8" height="24.65"/>
+<clipPath id="dagslab-home-line-2">
+    <rect x="0" y="50.3" width="1220" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-643128884-line-3">
-    <rect x="0" y="74.7" width="1268.8" height="24.65"/>
+<clipPath id="dagslab-home-line-3">
+    <rect x="0" y="74.7" width="1220" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-643128884-line-4">
-    <rect x="0" y="99.1" width="1268.8" height="24.65"/>
+<clipPath id="dagslab-home-line-4">
+    <rect x="0" y="99.1" width="1220" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-643128884-line-5">
-    <rect x="0" y="123.5" width="1268.8" height="24.65"/>
+<clipPath id="dagslab-home-line-5">
+    <rect x="0" y="123.5" width="1220" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-643128884-line-6">
-    <rect x="0" y="147.9" width="1268.8" height="24.65"/>
+<clipPath id="dagslab-home-line-6">
+    <rect x="0" y="147.9" width="1220" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-643128884-line-7">
-    <rect x="0" y="172.3" width="1268.8" height="24.65"/>
+<clipPath id="dagslab-home-line-7">
+    <rect x="0" y="172.3" width="1220" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-643128884-line-8">
-    <rect x="0" y="196.7" width="1268.8" height="24.65"/>
+<clipPath id="dagslab-home-line-8">
+    <rect x="0" y="196.7" width="1220" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-643128884-line-9">
-    <rect x="0" y="221.1" width="1268.8" height="24.65"/>
+<clipPath id="dagslab-home-line-9">
+    <rect x="0" y="221.1" width="1220" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-643128884-line-10">
-    <rect x="0" y="245.5" width="1268.8" height="24.65"/>
+<clipPath id="dagslab-home-line-10">
+    <rect x="0" y="245.5" width="1220" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-643128884-line-11">
-    <rect x="0" y="269.9" width="1268.8" height="24.65"/>
+<clipPath id="dagslab-home-line-11">
+    <rect x="0" y="269.9" width="1220" height="24.65"/>
+            </clipPath>
+<clipPath id="dagslab-home-line-12">
+    <rect x="0" y="294.3" width="1220" height="24.65"/>
+            </clipPath>
+<clipPath id="dagslab-home-line-13">
+    <rect x="0" y="318.7" width="1220" height="24.65"/>
+            </clipPath>
+<clipPath id="dagslab-home-line-14">
+    <rect x="0" y="343.1" width="1220" height="24.65"/>
+            </clipPath>
+<clipPath id="dagslab-home-line-15">
+    <rect x="0" y="367.5" width="1220" height="24.65"/>
+            </clipPath>
+<clipPath id="dagslab-home-line-16">
+    <rect x="0" y="391.9" width="1220" height="24.65"/>
             </clipPath>
     </defs>
 
-    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="1285" height="365.2" rx="8"/><text class="terminal-643128884-title" fill="#c5c8c6" text-anchor="middle" x="642" y="27">dagslab</text>
+    <rect fill="#0c0c0c" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="1236" height="487.2" rx="8"/><text class="dagslab-home-title" fill="#d9d9d9" text-anchor="middle" x="618" y="27">dagslab</text>
             <g transform="translate(26,22)">
             <circle cx="0" cy="0" r="7" fill="#ff5f57"/>
             <circle cx="22" cy="0" r="7" fill="#febc2e"/>
             <circle cx="44" cy="0" r="7" fill="#28c840"/>
             </g>
         
-    <g transform="translate(9, 41)" clip-path="url(#terminal-643128884-clip-terminal)">
+    <g transform="translate(9, 41)" clip-path="url(#dagslab-home-clip-terminal)">
     
-    <g class="terminal-643128884-matrix">
-    <text class="terminal-643128884-r1" x="0" y="20" textLength="158.6" clip-path="url(#terminal-643128884-line-0)">&#160;&#160;&#160;&#160;╭───╮&#160;&#160;&#160;&#160;</text><text class="terminal-643128884-r3" x="195.2" y="20" textLength="402.6" clip-path="url(#terminal-643128884-line-0)">██████╗&#160;&#160;█████╗&#160;&#160;██████╗&#160;███████╗</text><text class="terminal-643128884-r4" x="597.8" y="20" textLength="292.8" clip-path="url(#terminal-643128884-line-0)">██╗&#160;&#160;&#160;&#160;&#160;&#160;█████╗&#160;██████╗&#160;</text><text class="terminal-643128884-r2" x="1268.8" y="20" textLength="12.2" clip-path="url(#terminal-643128884-line-0)">
-</text><text class="terminal-643128884-r1" x="0" y="44.4" textLength="73.2" clip-path="url(#terminal-643128884-line-1)">&#160;&#160;&#160;&#160;│&#160;</text><text class="terminal-643128884-r5" x="73.2" y="44.4" textLength="12.2" clip-path="url(#terminal-643128884-line-1)">○</text><text class="terminal-643128884-r1" x="85.4" y="44.4" textLength="73.2" clip-path="url(#terminal-643128884-line-1)">&#160;│&#160;&#160;&#160;&#160;</text><text class="terminal-643128884-r3" x="195.2" y="44.4" textLength="402.6" clip-path="url(#terminal-643128884-line-1)">██╔══██╗██╔══██╗██╔════╝&#160;██╔════╝</text><text class="terminal-643128884-r4" x="597.8" y="44.4" textLength="292.8" clip-path="url(#terminal-643128884-line-1)">██║&#160;&#160;&#160;&#160;&#160;██╔══██╗██╔══██╗</text><text class="terminal-643128884-r2" x="1268.8" y="44.4" textLength="12.2" clip-path="url(#terminal-643128884-line-1)">
-</text><text class="terminal-643128884-r1" x="0" y="68.8" textLength="73.2" clip-path="url(#terminal-643128884-line-2)">&#160;&#160;&#160;╱&#160;&#160;</text><text class="terminal-643128884-r6" x="73.2" y="68.8" textLength="12.2" clip-path="url(#terminal-643128884-line-2)">↓</text><text class="terminal-643128884-r1" x="85.4" y="68.8" textLength="73.2" clip-path="url(#terminal-643128884-line-2)">&#160;&#160;╲&#160;&#160;&#160;</text><text class="terminal-643128884-r3" x="195.2" y="68.8" textLength="402.6" clip-path="url(#terminal-643128884-line-2)">██║&#160;&#160;██║███████║██║&#160;&#160;███╗███████╗</text><text class="terminal-643128884-r4" x="597.8" y="68.8" textLength="292.8" clip-path="url(#terminal-643128884-line-2)">██║&#160;&#160;&#160;&#160;&#160;███████║██████╔╝</text><text class="terminal-643128884-r2" x="1268.8" y="68.8" textLength="12.2" clip-path="url(#terminal-643128884-line-2)">
-</text><text class="terminal-643128884-r1" x="0" y="93.2" textLength="73.2" clip-path="url(#terminal-643128884-line-3)">&#160;&#160;╱&#160;&#160;&#160;</text><text class="terminal-643128884-r6" x="73.2" y="93.2" textLength="12.2" clip-path="url(#terminal-643128884-line-3)">●</text><text class="terminal-643128884-r1" x="85.4" y="93.2" textLength="73.2" clip-path="url(#terminal-643128884-line-3)">&#160;&#160;&#160;╲&#160;&#160;</text><text class="terminal-643128884-r3" x="195.2" y="93.2" textLength="402.6" clip-path="url(#terminal-643128884-line-3)">██║&#160;&#160;██║██╔══██║██║&#160;&#160;&#160;██║╚════██║</text><text class="terminal-643128884-r4" x="597.8" y="93.2" textLength="292.8" clip-path="url(#terminal-643128884-line-3)">██║&#160;&#160;&#160;&#160;&#160;██╔══██║██╔══██╗</text><text class="terminal-643128884-r2" x="1268.8" y="93.2" textLength="12.2" clip-path="url(#terminal-643128884-line-3)">
-</text><text class="terminal-643128884-r1" x="0" y="117.6" textLength="48.8" clip-path="url(#terminal-643128884-line-4)">&#160;╱&#160;&#160;</text><text class="terminal-643128884-r6" x="48.8" y="117.6" textLength="12.2" clip-path="url(#terminal-643128884-line-4)">↙</text><text class="terminal-643128884-r6" x="97.6" y="117.6" textLength="12.2" clip-path="url(#terminal-643128884-line-4)">↘</text><text class="terminal-643128884-r1" x="109.8" y="117.6" textLength="48.8" clip-path="url(#terminal-643128884-line-4)">&#160;&#160;╲&#160;</text><text class="terminal-643128884-r3" x="195.2" y="117.6" textLength="402.6" clip-path="url(#terminal-643128884-line-4)">██████╔╝██║&#160;&#160;██║╚██████╔╝███████║</text><text class="terminal-643128884-r4" x="597.8" y="117.6" textLength="292.8" clip-path="url(#terminal-643128884-line-4)">███████╗██║&#160;&#160;██║██████╔╝</text><text class="terminal-643128884-r2" x="1268.8" y="117.6" textLength="12.2" clip-path="url(#terminal-643128884-line-4)">
-</text><text class="terminal-643128884-r1" x="0" y="142" textLength="24.4" clip-path="url(#terminal-643128884-line-5)">╰─</text><text class="terminal-643128884-r6" x="24.4" y="142" textLength="12.2" clip-path="url(#terminal-643128884-line-5)">●</text><text class="terminal-643128884-r6" x="36.6" y="142" textLength="36.6" clip-path="url(#terminal-643128884-line-5)">···</text><text class="terminal-643128884-r5" x="73.2" y="142" textLength="12.2" clip-path="url(#terminal-643128884-line-5)">○</text><text class="terminal-643128884-r6" x="85.4" y="142" textLength="36.6" clip-path="url(#terminal-643128884-line-5)">···</text><text class="terminal-643128884-r6" x="122" y="142" textLength="12.2" clip-path="url(#terminal-643128884-line-5)">●</text><text class="terminal-643128884-r1" x="134.2" y="142" textLength="24.4" clip-path="url(#terminal-643128884-line-5)">─╯</text><text class="terminal-643128884-r3" x="195.2" y="142" textLength="402.6" clip-path="url(#terminal-643128884-line-5)">╚═════╝&#160;╚═╝&#160;&#160;╚═╝&#160;╚═════╝&#160;╚══════╝</text><text class="terminal-643128884-r4" x="597.8" y="142" textLength="292.8" clip-path="url(#terminal-643128884-line-5)">╚══════╝╚═╝&#160;&#160;╚═╝╚═════╝&#160;</text><text class="terminal-643128884-r7" x="890.6" y="142" textLength="36.6" clip-path="url(#terminal-643128884-line-5)">▁▁▁</text><text class="terminal-643128884-r2" x="1268.8" y="142" textLength="12.2" clip-path="url(#terminal-643128884-line-5)">
-</text><text class="terminal-643128884-r1" x="195.2" y="166.4" textLength="500.2" clip-path="url(#terminal-643128884-line-6)">D&#160;A&#160;G&#160;&#160;&#160;O&#160;R&#160;C&#160;H&#160;E&#160;S&#160;T&#160;R&#160;A&#160;T&#160;I&#160;O&#160;N&#160;&#160;&#160;L&#160;A&#160;B</text><text class="terminal-643128884-r8" x="695.4" y="166.4" textLength="305" clip-path="url(#terminal-643128884-line-6)">&#160;&#160;&#160;v0.1.0&#160;·&#160;Airflow&#160;3.4.1</text><text class="terminal-643128884-r2" x="1268.8" y="166.4" textLength="12.2" clip-path="url(#terminal-643128884-line-6)">
-</text><text class="terminal-643128884-r2" x="1268.8" y="190.8" textLength="12.2" clip-path="url(#terminal-643128884-line-7)">
-</text><text class="terminal-643128884-r9" x="0" y="215.2" textLength="292.8" clip-path="url(#terminal-643128884-line-8)">&#160;&#160;0/3&#160;misiones&#160;superadas</text><text class="terminal-643128884-r2" x="1268.8" y="215.2" textLength="12.2" clip-path="url(#terminal-643128884-line-8)">
-</text><text class="terminal-643128884-r1" x="0" y="239.6" textLength="109.8" clip-path="url(#terminal-643128884-line-9)">&#160;&#160;ahora:&#160;</text><text class="terminal-643128884-r4" x="109.8" y="239.6" textLength="524.6" clip-path="url(#terminal-643128884-line-9)">Tu&#160;propio&#160;Airflow&#160;en&#160;Docker,&#160;escrito&#160;a&#160;mano</text><text class="terminal-643128884-r1" x="634.4" y="239.6" textLength="561.2" clip-path="url(#terminal-643128884-line-9)">&#160;&#160;(core/stack-from-scratch&#160;·&#160;guiado&#160;·&#160;~90&#160;min)</text><text class="terminal-643128884-r2" x="1268.8" y="239.6" textLength="12.2" clip-path="url(#terminal-643128884-line-9)">
-</text><text class="terminal-643128884-r9" x="0" y="264" textLength="573.4" clip-path="url(#terminal-643128884-line-10)">&#160;&#160;empieza&#160;con:&#160;dagslab&#160;start&#160;stack-from-scratch</text><text class="terminal-643128884-r2" x="1268.8" y="264" textLength="12.2" clip-path="url(#terminal-643128884-line-10)">
-</text><text class="terminal-643128884-r2" x="1268.8" y="288.4" textLength="12.2" clip-path="url(#terminal-643128884-line-11)">
-</text><text class="terminal-643128884-r10" x="24.4" y="312.8" textLength="756.4" clip-path="url(#terminal-643128884-line-12)">dagslab&#160;list&#160;·&#160;dagslab&#160;learn&#160;·&#160;dagslab&#160;doctor&#160;·&#160;dagslab&#160;--help</text><text class="terminal-643128884-r2" x="1268.8" y="312.8" textLength="12.2" clip-path="url(#terminal-643128884-line-12)">
+    <g class="dagslab-home-matrix">
+    <text class="dagslab-home-r1" x="0" y="20" textLength="158.6" clip-path="url(#dagslab-home-line-0)">&#160;&#160;&#160;&#160;╭───╮&#160;&#160;&#160;&#160;</text><text class="dagslab-home-r3" x="195.2" y="20" textLength="402.6" clip-path="url(#dagslab-home-line-0)">██████╗&#160;&#160;█████╗&#160;&#160;██████╗&#160;███████╗</text><text class="dagslab-home-r4" x="597.8" y="20" textLength="292.8" clip-path="url(#dagslab-home-line-0)">██╗&#160;&#160;&#160;&#160;&#160;&#160;█████╗&#160;██████╗&#160;</text><text class="dagslab-home-r2" x="1220" y="20" textLength="12.2" clip-path="url(#dagslab-home-line-0)">
+</text><text class="dagslab-home-r1" x="0" y="44.4" textLength="73.2" clip-path="url(#dagslab-home-line-1)">&#160;&#160;&#160;&#160;│&#160;</text><text class="dagslab-home-r2" x="73.2" y="44.4" textLength="12.2" clip-path="url(#dagslab-home-line-1)">○</text><text class="dagslab-home-r1" x="85.4" y="44.4" textLength="73.2" clip-path="url(#dagslab-home-line-1)">&#160;│&#160;&#160;&#160;&#160;</text><text class="dagslab-home-r3" x="195.2" y="44.4" textLength="402.6" clip-path="url(#dagslab-home-line-1)">██╔══██╗██╔══██╗██╔════╝&#160;██╔════╝</text><text class="dagslab-home-r4" x="597.8" y="44.4" textLength="292.8" clip-path="url(#dagslab-home-line-1)">██║&#160;&#160;&#160;&#160;&#160;██╔══██╗██╔══██╗</text><text class="dagslab-home-r2" x="1220" y="44.4" textLength="12.2" clip-path="url(#dagslab-home-line-1)">
+</text><text class="dagslab-home-r1" x="0" y="68.8" textLength="73.2" clip-path="url(#dagslab-home-line-2)">&#160;&#160;&#160;╱&#160;&#160;</text><text class="dagslab-home-r5" x="73.2" y="68.8" textLength="12.2" clip-path="url(#dagslab-home-line-2)">↓</text><text class="dagslab-home-r1" x="85.4" y="68.8" textLength="73.2" clip-path="url(#dagslab-home-line-2)">&#160;&#160;╲&#160;&#160;&#160;</text><text class="dagslab-home-r3" x="195.2" y="68.8" textLength="402.6" clip-path="url(#dagslab-home-line-2)">██║&#160;&#160;██║███████║██║&#160;&#160;███╗███████╗</text><text class="dagslab-home-r4" x="597.8" y="68.8" textLength="292.8" clip-path="url(#dagslab-home-line-2)">██║&#160;&#160;&#160;&#160;&#160;███████║██████╔╝</text><text class="dagslab-home-r2" x="1220" y="68.8" textLength="12.2" clip-path="url(#dagslab-home-line-2)">
+</text><text class="dagslab-home-r1" x="0" y="93.2" textLength="73.2" clip-path="url(#dagslab-home-line-3)">&#160;&#160;╱&#160;&#160;&#160;</text><text class="dagslab-home-r5" x="73.2" y="93.2" textLength="12.2" clip-path="url(#dagslab-home-line-3)">●</text><text class="dagslab-home-r1" x="85.4" y="93.2" textLength="73.2" clip-path="url(#dagslab-home-line-3)">&#160;&#160;&#160;╲&#160;&#160;</text><text class="dagslab-home-r3" x="195.2" y="93.2" textLength="402.6" clip-path="url(#dagslab-home-line-3)">██║&#160;&#160;██║██╔══██║██║&#160;&#160;&#160;██║╚════██║</text><text class="dagslab-home-r4" x="597.8" y="93.2" textLength="292.8" clip-path="url(#dagslab-home-line-3)">██║&#160;&#160;&#160;&#160;&#160;██╔══██║██╔══██╗</text><text class="dagslab-home-r2" x="1220" y="93.2" textLength="12.2" clip-path="url(#dagslab-home-line-3)">
+</text><text class="dagslab-home-r1" x="0" y="117.6" textLength="48.8" clip-path="url(#dagslab-home-line-4)">&#160;╱&#160;&#160;</text><text class="dagslab-home-r5" x="48.8" y="117.6" textLength="12.2" clip-path="url(#dagslab-home-line-4)">↙</text><text class="dagslab-home-r5" x="97.6" y="117.6" textLength="12.2" clip-path="url(#dagslab-home-line-4)">↘</text><text class="dagslab-home-r1" x="109.8" y="117.6" textLength="48.8" clip-path="url(#dagslab-home-line-4)">&#160;&#160;╲&#160;</text><text class="dagslab-home-r3" x="195.2" y="117.6" textLength="402.6" clip-path="url(#dagslab-home-line-4)">██████╔╝██║&#160;&#160;██║╚██████╔╝███████║</text><text class="dagslab-home-r4" x="597.8" y="117.6" textLength="292.8" clip-path="url(#dagslab-home-line-4)">███████╗██║&#160;&#160;██║██████╔╝</text><text class="dagslab-home-r2" x="1220" y="117.6" textLength="12.2" clip-path="url(#dagslab-home-line-4)">
+</text><text class="dagslab-home-r1" x="0" y="142" textLength="24.4" clip-path="url(#dagslab-home-line-5)">╰─</text><text class="dagslab-home-r5" x="24.4" y="142" textLength="12.2" clip-path="url(#dagslab-home-line-5)">●</text><text class="dagslab-home-r5" x="36.6" y="142" textLength="36.6" clip-path="url(#dagslab-home-line-5)">···</text><text class="dagslab-home-r2" x="73.2" y="142" textLength="12.2" clip-path="url(#dagslab-home-line-5)">○</text><text class="dagslab-home-r5" x="85.4" y="142" textLength="36.6" clip-path="url(#dagslab-home-line-5)">···</text><text class="dagslab-home-r5" x="122" y="142" textLength="12.2" clip-path="url(#dagslab-home-line-5)">●</text><text class="dagslab-home-r1" x="134.2" y="142" textLength="24.4" clip-path="url(#dagslab-home-line-5)">─╯</text><text class="dagslab-home-r3" x="195.2" y="142" textLength="402.6" clip-path="url(#dagslab-home-line-5)">╚═════╝&#160;╚═╝&#160;&#160;╚═╝&#160;╚═════╝&#160;╚══════╝</text><text class="dagslab-home-r4" x="597.8" y="142" textLength="292.8" clip-path="url(#dagslab-home-line-5)">╚══════╝╚═╝&#160;&#160;╚═╝╚═════╝&#160;</text><text class="dagslab-home-r6" x="890.6" y="142" textLength="36.6" clip-path="url(#dagslab-home-line-5)">▁▁▁</text><text class="dagslab-home-r2" x="1220" y="142" textLength="12.2" clip-path="url(#dagslab-home-line-5)">
+</text><text class="dagslab-home-r1" x="195.2" y="166.4" textLength="561.2" clip-path="url(#dagslab-home-line-6)">DAG&#160;ORCHESTRATION&#160;LAB&#160;&#160;&#160;v0.1.0&#160;·&#160;Airflow&#160;3.4.1</text><text class="dagslab-home-r2" x="1220" y="166.4" textLength="12.2" clip-path="url(#dagslab-home-line-6)">
+</text><text class="dagslab-home-r2" x="1220" y="190.8" textLength="12.2" clip-path="url(#dagslab-home-line-7)">
+</text><text class="dagslab-home-r3" x="24.4" y="215.2" textLength="61" clip-path="url(#dagslab-home-line-8)">total</text><text class="dagslab-home-r7" x="109.8" y="215.2" textLength="48.8" clip-path="url(#dagslab-home-line-8)">████</text><text class="dagslab-home-r1" x="158.6" y="215.2" textLength="195.2" clip-path="url(#dagslab-home-line-8)">░░░░░░░░░░░░░░░░</text><text class="dagslab-home-r3" x="378.2" y="215.2" textLength="146.4" clip-path="url(#dagslab-home-line-8)">2/9&#160;misiones</text><text class="dagslab-home-r2" x="1220" y="215.2" textLength="12.2" clip-path="url(#dagslab-home-line-8)">
+</text><text class="dagslab-home-r2" x="24.4" y="239.6" textLength="61" clip-path="url(#dagslab-home-line-9)">core&#160;</text><text class="dagslab-home-r7" x="109.8" y="239.6" textLength="48.8" clip-path="url(#dagslab-home-line-9)">████</text><text class="dagslab-home-r1" x="158.6" y="239.6" textLength="195.2" clip-path="url(#dagslab-home-line-9)">░░░░░░░░░░░░░░░░</text><text class="dagslab-home-r1" x="378.2" y="239.6" textLength="146.4" clip-path="url(#dagslab-home-line-9)">2/9&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="dagslab-home-r2" x="1220" y="239.6" textLength="12.2" clip-path="url(#dagslab-home-line-9)">
+</text><text class="dagslab-home-r2" x="1220" y="264" textLength="12.2" clip-path="url(#dagslab-home-line-10)">
+</text><text class="dagslab-home-r1" x="24.4" y="288.4" textLength="109.8" clip-path="url(#dagslab-home-line-11)">ahora&#160;&#160;&#160;&#160;</text><text class="dagslab-home-r4" x="158.6" y="288.4" textLength="610" clip-path="url(#dagslab-home-line-11)">Particiones&#160;diarias,&#160;idempotencia&#160;y&#160;backfill&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="dagslab-home-r2" x="1220" y="288.4" textLength="12.2" clip-path="url(#dagslab-home-line-11)">
+</text><text class="dagslab-home-r1" x="158.6" y="312.8" textLength="610" clip-path="url(#dagslab-home-line-12)">core/daily-partitions&#160;·&#160;guiado&#160;·&#160;nivel&#160;1&#160;·&#160;~60&#160;min</text><text class="dagslab-home-r2" x="1220" y="312.8" textLength="12.2" clip-path="url(#dagslab-home-line-12)">
+</text><text class="dagslab-home-r1" x="24.4" y="337.2" textLength="109.8" clip-path="url(#dagslab-home-line-13)">paso&#160;&#160;&#160;&#160;&#160;</text><text class="dagslab-home-r2" x="158.6" y="337.2" textLength="610" clip-path="url(#dagslab-home-line-13)">3/4&#160;&#160;Idempotente&#160;y&#160;sin&#160;sorpresas&#160;en&#160;los&#160;bordes&#160;&#160;&#160;&#160;</text><text class="dagslab-home-r2" x="1220" y="337.2" textLength="12.2" clip-path="url(#dagslab-home-line-13)">
+</text><text class="dagslab-home-r1" x="24.4" y="361.6" textLength="109.8" clip-path="url(#dagslab-home-line-14)">sigue&#160;con</text><text class="dagslab-home-r3" x="158.6" y="361.6" textLength="610" clip-path="url(#dagslab-home-line-14)">dagslab&#160;show&#160;·&#160;dagslab&#160;check&#160;·&#160;dagslab&#160;hint&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="dagslab-home-r2" x="1220" y="361.6" textLength="12.2" clip-path="url(#dagslab-home-line-14)">
+</text><text class="dagslab-home-r1" x="24.4" y="386" textLength="109.8" clip-path="url(#dagslab-home-line-15)">después&#160;&#160;</text><text class="dagslab-home-r1" x="158.6" y="386" textLength="610" clip-path="url(#dagslab-home-line-15)">taskflow-patterns&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="dagslab-home-r2" x="1220" y="386" textLength="12.2" clip-path="url(#dagslab-home-line-15)">
+</text><text class="dagslab-home-r2" x="1220" y="410.4" textLength="12.2" clip-path="url(#dagslab-home-line-16)">
+</text><text class="dagslab-home-r1" x="0" y="434.8" textLength="780.8" clip-path="url(#dagslab-home-line-17)">&#160;&#160;dagslab&#160;list&#160;·&#160;dagslab&#160;learn&#160;·&#160;dagslab&#160;doctor&#160;·&#160;dagslab&#160;--help</text><text class="dagslab-home-r2" x="1220" y="434.8" textLength="12.2" clip-path="url(#dagslab-home-line-17)">
 </text>
     </g>
     </g>

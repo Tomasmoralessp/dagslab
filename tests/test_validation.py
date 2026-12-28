@@ -273,6 +273,22 @@ def test_a_second_validation_waits_for_its_turn(stack):
         pass
 
 
+def test_other_resources_do_not_wait(stack):
+    quiet = Console(file=io.StringIO())
+    with validation._turn(quiet, {"8080"}), validation._turn(quiet, {"4040", "x"}):
+        pass  # would hang if they shared a lock
+    assert (stack.tmp / f"dagslab-validate-{os.getuid()}-4040.lock").exists()
+
+
+@pytest.mark.parametrize("line,port", [
+    ('      - "8080:8080"', "8080"), ("      - 5433:5432", "5433"),
+    ('      - "127.0.0.1:4040:4040"  # Spark UI', "4040"), ("        published: 9000", "9000"),
+    ("      - ./data:/data", None), ('      - "8080"', None)])
+def test_published_ports_pattern(line, port):
+    found = {a or b for a, b in validation._PUBLISHED.findall(f"ports:\n{line}\n")}
+    assert found == ({port} if port else set())
+
+
 # -- loader -----------------------------------------------------------------------------
 
 def test_id_conflicts(tmp_path):

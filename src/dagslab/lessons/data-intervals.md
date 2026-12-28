@@ -13,7 +13,7 @@ dispara a las 00:00 del día 9 cubre `[día 8 00:00, día 9 00:00)`, así que **
 día 8**. Su partición se llama por `data_interval_start`.
 
 ```python
-from airflow.timetables.interval import CronDataIntervalTimetable
+from airflow.sdk import CronDataIntervalTimetable, dag, task
 
 @dag(schedule=CronDataIntervalTimetable("@daily", timezone="UTC"),
      start_date=datetime(2026, 12, 1), catchup=False)

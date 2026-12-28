@@ -1,0 +1,111 @@
+schema_version: 1
+id: broken-connection
+title: 'Incidente: tres días sin cobros en el panel'
+level: 2
+track: incidents
+guidance: incident
+minutes: 60
+workspace: project
+lesson: debugging-pipelines
+goal: |
+  Son las 9:10 y te llega este mensaje:
+
+    «Buenas. En el panel de cobros faltan los días 5, 6 y 7 de diciembre. Hasta el 4 está
+    todo bien. El sábado 5 movimos el warehouse a un servidor nuevo y seguridad rotó la
+    contraseña, no sé si tiene que ver. El DAG es `payments_daily` y sale en rojo cada noche.
+    Desde mi portátil entro en la base de datos sin problema, con los mismos datos que hay en
+    el .env. ¿Lo puedes mirar? Finanzas cierra la semana hoy.»
+
+  Encuentra por qué falla, arréglalo y recupera los días que faltan.
+
+  Para llegar al estado del incidente, en la carpeta del proyecto:
+
+    mkdir -p logs plugins
+    cp env.example .env        # en Linux, pon en AIRFLOW_UID lo que diga `id -u`
+    docker compose up -d --build --wait
+    bash reproduce.sh          # repite las noches del 5, el 6 y el 7
+
+  El warehouse está publicado en el puerto 5433 de tu máquina:
+
+    docker compose exec warehouse psql -U billing -d billing
+rules:
+- 'mart.daily_payments acaba con los días del 1 al 7 de diciembre. Los días del 1 al 4 ya están
+  bien y no cambian.'
+- La contraseña del warehouse la puso seguridad y no se cambia. WAREHOUSE_PASSWORD se queda como está.
+- 'Las credenciales viven en .env, nunca en el código del DAG.'
+- 'El run del día D carga data/landing/payments/D.csv. dagslab ejecuta además el DAG con un fichero
+  del 2026-12-08, dos veces, y tiene que cargarlo en staging.payments y en mart.daily_payments
+  sin repetir filas.'
+- Que una tarea pase a verde no quiere decir que hayas terminado. Mira el run entero.
+criteria:
+- type: compose_valid
+- type: services_healthy
+  services: [warehouse, airflow-scheduler, airflow-dag-processor]
+- type: sql_assert
+  title: el panel tiene los cobros del 1 al 7 de diciembre
+  service: warehouse
+  user: billing
+  db: billing
+  query: select string_agg(d, ';' order by d) from (select business_date||','||sum(payments)||','||to_char(sum(amount),'FM999990.00')
+    as d from mart.daily_payments where business_date between '2026-12-01' and '2026-12-07'
+    group by business_date) t
+  expect: '2026-12-01,36,1490.70;2026-12-02,35,1519.90;2026-12-03,52,2080.70;2026-12-04,38,1738.10;2026-12-05,43,1563.90;2026-12-06,40,1634.70;2026-12-07,45,1825.90'
+  explain: |-
+    a mart.daily_payments le faltan días o no cuadran. Mira en la UI qué tarea falla en los runs
+    del 5 al 7 y lee su log. Cuando el DAG funcione, vuelve a ejecutar esos días.
+- type: dag_no_import_errors
+- type: file_matches
+  path: .env
+  pattern: ^WAREHOUSE_PASSWORD=["']?Dune%24Bay-2026["']?\s*$
+  message: la contraseña del warehouse sigue siendo la de seguridad
+  explain: WAREHOUSE_PASSWORD ha cambiado en .env. Es la que tiene el servidor, así que déjala como
+    estaba en env.example.
+- type: file_not_matches
+  path: dags/payments_daily.py
+  pattern: ://[^:/\s]+:[^@\s]+@|(?i:password)\s*=\s*["']
+  message: el DAG no lleva credenciales
+  explain: Las credenciales van en la conexión de .env. El DAG solo conoce el conn_id.
+- type: dag_output
+  title: el DAG carga un día nuevo entero, y repetirlo no rompe nada
+  dag_id: payments_daily
+  dates: ['2026-12-08']
+  twice: true
+  input:
+    variants/2026-12-08.csv: data/landing/payments/2026-12-08.csv
+- type: sql_assert
+  title: el día nuevo está bien en staging y en el mart
+  service: warehouse
+  user: billing
+  db: billing
+  query: select (select count(*) from staging.payments where business_date='2026-12-08')||'|'||(select
+    string_agg(method||','||payments||','||to_char(amount,'FM999990.00'), ';' order by method)
+    from mart.daily_payments where business_date='2026-12-08')
+  expect: '35|card,24,1006.80;cash,7,191.10;voucher,4,114.90'
+  explain: tras ejecutar dos veces el 2026-12-08, staging.payments o mart.daily_payments no coinciden
+    con el fichero. Las dos tareas tienen que escribir en el mismo warehouse y reemplazar el día.
+hints:
+- El log de la tarea dice con qué servidor intenta hablar y qué le contesta. Lee el mensaje entero
+  y arregla solo eso. Después vuelve a probar, porque puede aparecer un error distinto, y eso
+  es avanzar. Piensa también desde dónde se conecta tu compañero y desde dónde se conecta Airflow.
+- |-
+  Pregunta a Airflow qué ha entendido, en vez de mirar solo el .env:
+    docker compose exec airflow-scheduler airflow connections get warehouse -o yaml
+  Compara cada campo con lo que esperabas, letra a letra. Recuerda que una conexión en formato URI
+  sigue las reglas de las URL, y que un contenedor solo lee el .env cuando se crea: `restart` no basta.
+- |-
+  Esqueleto del arreglo:
+    1. host y puerto: los que ve un contenedor dentro de la red de compose
+    2. contraseña: la misma, escrita como pide una URI (urllib.parse.quote te ayuda)
+    3. docker compose up -d
+    4. airflow dags test payments_daily 2026-12-05, y mira cada tarea del DAG, no solo la primera
+    5. los días que fallaron: airflow backfill create ... --reprocess-behavior failed
+reading:
+- title: 'Managing connections: formato URI y JSON'
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/howto/connection.html
+- title: 'Docker Compose: networking'
+  url: https://docs.docker.com/compose/how-tos/networking/
+- title: Backfill (3.4.1)
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/backfill.html
+expected: |
+  select business_date, sum(payments), sum(amount) from mart.daily_payments group by 1 order by 1
+  Siete filas, del 2026-12-01 al 2026-12-07, y los runs del 5 al 7 en verde en la UI.

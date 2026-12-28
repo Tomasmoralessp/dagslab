@@ -15,8 +15,9 @@ goal: |
   trigger). dagslab no solo mira que pasen: rompe tu código a propósito y comprueba que
   tus tests se dan cuenta.
 rules:
-- Los tests viven en tests/ y se montan en /opt/airflow/tests en los servicios de Airflow. pytest
-  va fijado en requirements.txt.
+- Los tests viven en tests/, en al menos tres ficheros test_*.py, y se montan en /opt/airflow/tests
+  en los servicios de Airflow. pytest va fijado con == en requirements.txt (no está en el constraints
+  file de Airflow, así que la versión la eliges tú). Reconstruye la imagen al añadirlo.
 - 'Se ejecutan dentro de tu imagen: python -m pytest -q /opt/airflow/tests. Nada de red: ni la
   API ni la base de datos.'
 - 'Integridad: todos los DAGs importan sin errores y llevan el tag dagslab.'

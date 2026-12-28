@@ -24,7 +24,8 @@ rules:
   como template_fields; escribe id,customer,amount,status,updated_at ordenado por (updated_at,
   id).'
 - 'dags/shop_orders.py: DAG `shop_orders` diario con CronDataIntervalTimetable, retries >= 2,
-  una tarea export_orders que escribe data/output/shop/<inicio del intervalo>.csv.'
+  tag dagslab y una sola tarea, export_orders, que escribe data/output/shop/<día>.csv. <día> es
+  el inicio del intervalo como YYYY-MM-DD.'
 - El token no aparece en ningún fichero de plugins/ ni dags/.
 criteria:
 - type: compose_valid

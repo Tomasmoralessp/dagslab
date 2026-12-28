@@ -21,7 +21,6 @@ def test_dockerfile_from(ctx):
     assert not ok and "3.4.1" in detail
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the regex takes --platform=... as the image name")
 def test_dockerfile_from_with_platform(ctx):
     (ctx.workdir / "Dockerfile").write_text(
         "FROM --platform=linux/arm64 apache/airflow:3.4.1\n")
@@ -102,7 +101,6 @@ def test_compose_checks_say_what_is_wrong(stack, fn, params, said):
     assert not ok and said in detail
 
 
-@pytest.mark.xfail(strict=True, reason="bug: services that do not exist are skipped, so it passes")
 @pytest.mark.parametrize("fn,params", [
     (lib.compose_env_set, {"keys": ["KEY"]}), (lib.compose_volume, {"target": "/data"}),
     (lib.compose_build, {}), (lib.compose_healthchecks, {})])
@@ -204,7 +202,6 @@ def test_dag_structure_says_what_is_wrong(dag, params, said):
     assert not ok and said in detail
 
 
-@pytest.mark.xfail(strict=True, reason="bug: trigger_rules ignores a task that does not exist")
 def test_dag_structure_trigger_rule_of_a_missing_task(dag):
     ok, detail = lib.dag_structure(dag, "sales", trigger_rules={"nope": "all_done"})
     assert not ok and "nope" in detail

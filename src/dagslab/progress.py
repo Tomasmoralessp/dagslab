@@ -25,7 +25,7 @@ class Progress:
     missions: dict[str, MissionProgress] = field(default_factory=dict)
 
     @classmethod
-    def load(cls) -> "Progress":
+    def load(cls) -> Progress:
         f = progress_file()
         if not f.is_file():
             return cls()

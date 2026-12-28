@@ -117,8 +117,6 @@ def test_clean_accepts_a_pattern_that_matches_a_folder_and_its_content(scenario)
     assert lib.command_output(scenario, **KATA, clean=["out/**/*"])[0]
 
 
-@pytest.mark.xfail(strict=True, reason="bug: if the previous check was killed, the backup with "
-                                       "the learner's file is overwritten with the fixture")
 def test_a_backup_left_by_a_killed_check_is_not_lost(scenario):
     (scenario.workdir / "in/a.csv").write_text("hidden\n")
     (scenario.workdir / "in/a.csv.dagslab-bak").write_text("mine\n")
@@ -127,8 +125,6 @@ def test_a_backup_left_by_a_killed_check_is_not_lost(scenario):
     assert (scenario.workdir / "in/a.csv").read_text() == "mine\n"
 
 
-@pytest.mark.xfail(strict=True, reason="bug: UnicodeDecodeError ends as an internal error that "
-                                       "does not say which file is wrong")
 def test_output_in_another_encoding_is_explained(scenario):
     def latin1(service, args):
         (scenario.workdir / "out").mkdir()
@@ -311,8 +307,6 @@ def test_tests_catch(suite):
     assert snapshot(suite.workdir) == {"hooks.py": "good"}
 
 
-@pytest.mark.xfail(strict=True, reason="bug: any non-zero exit counts as a caught bug, also "
-                                       "'command not found' and 'no tests collected'")
 @pytest.mark.parametrize("code", [127, 5])
 def test_tests_catch_needs_tests_that_really_ran(suite, code):
     suite.compose.on_exec = lambda service, args: Proc(code, "", "")
@@ -465,7 +459,6 @@ def test_dbt_results_of_a_failed_build(dbt):
     assert "model.shop.totals_report: skipped" in detail
 
 
-@pytest.mark.xfail(strict=True, reason="bug: a unit test of a model counts as the model being run")
 def test_dbt_results_model_with_only_its_unit_test_run(dbt):
     path = dbt.workdir / "dbt/target/run_results.json"
     doc = json.loads(path.read_text())
@@ -505,14 +498,10 @@ def test_dbt_model_failures(dbt, params, said):
     assert not ok and said in detail
 
 
-@pytest.mark.xfail(strict=True, reason="bug: a relationships test counts for the model it points "
-                                       "to; the manifest says the right one in attached_node")
 def test_dbt_model_does_not_borrow_the_tests_of_its_children(dbt):
     assert not lib.dbt_model(dbt, "dim_customers", tests=["relationships"])[0]
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the last part of model.shop.customer_totals.v2 is "
-                                       "the version, not the name")
 def test_dbt_model_depends_on_a_versioned_model(dbt):
     assert lib.dbt_model(dbt, "totals_report", depends_on=["customer_totals"])[0]
 

@@ -1,0 +1,150 @@
+schema_version: 1
+id: delta-kata
+title: "Kata de Delta: el log, el historial y viajar en el tiempo"
+level: 2
+track: delta
+guidance: guided
+minutes: 75
+workspace: project
+folder: lakehouse
+lesson: delta
+goal: |
+  Crea una tabla Delta con tres escrituras, abre su _delta_log para ver qué hizo cada una y usa
+  time travel para responder a la pregunta que te harán en una auditoría: qué decía esta tabla ayer y qué
+  ha cambiado desde entonces.
+rules:
+  - "Trabajas en ~/dagslab-work/projects/lakehouse con el servicio `spark` de spark-kata. Si empiezas
+    aquí, la misión te lo deja hecho: copia env.example a .env, pon en AIRFLOW_UID el resultado de
+    `id -u` y haz `docker compose up -d --build --wait`."
+  - "Las tablas se nombran por su ruta: delta.`/data/...` en SQL, y load(ruta) o save(ruta) en
+    Python. El catálogo de este Spark vive en memoria y los nombres se pierden al reiniciar."
+  - "Los tres trabajos van en jobs/ y reciben rutas como argumentos, con los valores por defecto que
+    da cada paso."
+  - Escribe los DataFrames tal como los lees, sin repartition ni coalesce.
+steps:
+  - title: "delta_tickets.py: overwrite, append, overwrite"
+    explain: |
+      `python /jobs/delta_tickets.py <raw> <tabla>` (por defecto /data/delta-kata/raw y
+      /data/delta-kata/tickets) hace tres escrituras seguidas en la misma tabla:
+        1. 2026-12-01.csv con mode overwrite.
+        2. 2026-12-02.csv con mode append.
+        3. snapshot.csv con mode overwrite: el origen corrigió tickets y manda la foto entera.
+      Esquema explícito: ticket_id string, location_id string, business_date date, status string,
+      total decimal(10,2), updated_at timestamp. Los CSV tienen cabecera y las columnas en ese orden.
+      Cuando acabe, mira la carpeta de la tabla con `ls -R data/delta-kata/tickets`. El overwrite no ha
+      borrado los ficheros de antes.
+    checks:
+      - {type: services_healthy, services: [spark]}
+      - type: command_ok
+        title: delta_tickets.py crea la tabla desde cero
+        service: spark
+        command: >-
+          rm -rf /data/.check/tickets && python /jobs/delta_tickets.py /data/delta-kata/raw
+          /data/.check/tickets
+      - type: delta_history
+        title: hay tres versiones, todas de tipo WRITE
+        service: spark
+        table: delta.`/data/.check/tickets`
+        operations: [WRITE]
+        forbidden: [DELETE, MERGE, TRUNCATE]
+        min_versions: 3
+        explain: cada escritura es una versión, así que tienen que salir tres
+      - type: spark_assert
+        title: las columnas tienen el tipo pedido
+        service: spark
+        query: >-
+          select concat_ws(' ', typeof(business_date), typeof(total), typeof(updated_at))
+          from delta.`/data/.check/tickets` limit 1
+        expect: date decimal(10,2) timestamp
+  - title: "read_delta_log.py: el log por dentro"
+    explain: |
+      `python /jobs/read_delta_log.py <tabla> <csv>` (por defecto /data/delta-kata/tickets y
+      /data/delta-kata/log.csv) lee los .json de _delta_log con Python normal, sin Spark. Cada fichero
+      es un commit y cada línea es una acción en JSON. Escribe una fila por versión, en orden:
+        version,operation,files_added,files_removed,rows_added
+      operation está en la acción commitInfo. files_added y files_removed cuentan las acciones add y
+      remove. rows_added suma numRecords, que está dentro de add.stats (otro JSON, como texto).
+    checks:
+      - type: file_not_matches
+        path: jobs/read_delta_log.py
+        pattern: 'pyspark'
+        title: read_delta_log.py lee el log sin Spark
+        explain: el log son ficheros JSON, así que bastan json y pathlib
+      - type: command_output
+        title: el resumen del log es correcto
+        service: spark
+        command: python /jobs/read_delta_log.py /data/.check/tickets /data/.check/log.csv
+        clean: ["data/.check/*.csv"]
+        expect: {data/.check/log.csv: expected/visible/log.csv}
+  - title: "time_travel.py: cada versión y qué cambió"
+    explain: |
+      `python /jobs/time_travel.py <tabla> <carpeta>` (por defecto /data/delta-kata/tickets y
+      /data/delta-kata) escribe dos CSV en la carpeta:
+        versions.csv: version,mode,tickets,paid_total. Una fila por versión, en orden. mode sale de
+          operationParameters en DESCRIBE HISTORY. paid_total suma el total de los tickets con status
+          paid de esa versión.
+        changes.csv: ticket_id,old_status,new_status,old_total,new_total. Los tickets cuyo status o
+          total es distinto entre la penúltima versión y la última, ordenados por ticket_id.
+      Lee las versiones antiguas con time travel, no con los CSV de origen.
+    checks:
+      - type: command_output
+        title: versions.csv y changes.csv son correctos
+        service: spark
+        command: python /jobs/time_travel.py /data/.check/tickets /data/.check
+        clean: ["data/.check/*.csv"]
+        expect:
+          data/.check/versions.csv: expected/visible/versions.csv
+          data/.check/changes.csv: expected/visible/changes.csv
+      - type: command_output
+        title: con otros tickets, los tres trabajos también aciertan
+        service: spark
+        command: >-
+          python /jobs/delta_tickets.py /data/.fixtures/raw /data/.check/tickets &&
+          python /jobs/read_delta_log.py /data/.check/tickets /data/.check/log.csv &&
+          python /jobs/time_travel.py /data/.check/tickets /data/.check
+        input:
+          variants/raw/2026-12-01.csv: data/.fixtures/raw/2026-12-01.csv
+          variants/raw/2026-12-02.csv: data/.fixtures/raw/2026-12-02.csv
+          variants/raw/snapshot.csv: data/.fixtures/raw/snapshot.csv
+        clean: ["data/.check/*"]
+        expect:
+          data/.check/log.csv: expected/variant/log.csv
+          data/.check/versions.csv: expected/variant/versions.csv
+          data/.check/changes.csv: expected/variant/changes.csv
+hints:
+  - |
+    Abre un commit con los ojos antes de programar: `head -c 1500
+    data/delta-kata/tickets/_delta_log/00000000000000000002.json`. Busca qué ficheros entran y cuáles
+    salen, y compáralo con los .parquet que hay en la carpeta.
+  - |
+    Herramientas: `Path.glob("*.json")` y `json.loads` línea a línea para el log.
+    `spark.sql("describe history delta.`ruta`")` da un DataFrame normal, y operationParameters es un
+    diccionario. Para una versión, `option("versionAsOf", n)` al leer. Para comparar dos versiones, un
+    join con alias por ticket_id.
+  - |
+    Esqueleto de time_travel.py:
+      history = ... describe history, ordenado por version ...
+      for h in history:
+          df = ... la tabla en la versión h["version"] ...
+          ... una fila: versión, modo, número de tickets, suma de los pagados ...
+      old, new = ... penúltima ..., ... última ...
+      changes = old.join(new, ...).where(... cambia el status o el total ...)
+reading:
+  - title: Lecturas, escrituras y time travel en Delta
+    url: https://docs.delta.io/delta-batch/
+  - title: DESCRIBE HISTORY y otras utilidades
+    url: https://docs.delta.io/delta-utility/
+  - title: El protocolo de Delta (acciones del log)
+    url: https://github.com/delta-io/delta/blob/master/PROTOCOL.md
+expected: |
+  data/delta-kata/versions.csv:
+    version,mode,tickets,paid_total
+    0,Overwrite,21,915.00
+    1,Append,41,2032.70
+    2,Overwrite,41,1862.00
+  data/delta-kata/log.csv:
+    version,operation,files_added,files_removed,rows_added
+    0,WRITE,1,0,21
+    1,WRITE,1,0,20
+    2,WRITE,1,2,41
+  Si lanzas delta_tickets.py más veces sobre la misma tabla, el historial crece y salen más filas.

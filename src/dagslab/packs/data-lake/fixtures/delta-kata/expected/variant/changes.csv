@@ -1,0 +1,6 @@
+ticket_id,old_status,new_status,old_total,new_total
+T000007,void,void,81.90,86.90
+T000009,paid,void,5.40,5.40
+T000021,void,void,69.50,74.50
+T000030,paid,void,7.10,7.10
+T000050,paid,void,100.30,100.30

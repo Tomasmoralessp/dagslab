@@ -13,10 +13,22 @@ Databricks. La referencia es la guía oficial del examen de agosto de 2026.
 | Repetir el trabajo sin recargar ficheros | **COPY INTO** | Es SQL y recuerda en la propia tabla qué ficheros cargó |
 | `_rescued` con la línea ilegible | `_rescued_data` de Auto Loader | Guarda también las columnas que no estaban en el esquema |
 | Tablas por ruta: `` delta.`/data/...` `` | Tablas de **Unity Catalog**: `catalog.schema.table` | Permisos, linaje y tablas gestionadas |
-| `OPTIMIZE`, `CLUSTER BY`, `VACUUM` a mano | **Predictive optimization** | Databricks decide cuándo lanzarlos en tablas gestionadas |
-| Trabajo medallion con reglas y cuarentena | **Lakeflow Spark Declarative Pipelines** | Declaras tablas y *expectations*, y el motor calcula el orden y lo incremental |
+| `OPTIMIZE`, `CLUSTER BY`, `VACUUM` a mano | **Predictive optimization** | Databricks decide cuándo lanzarlos en tablas gestionadas de Unity Catalog. No hace ZORDER |
+| Trabajo medallion con reglas y cuarentena | **Lakeflow pipelines** (Declarative Pipelines) | Declaras tablas y *expectations*, y el motor calcula el orden y lo incremental |
 | DAG de Airflow | **Lakeflow Jobs** | Ver abajo |
 | Repo con compose y `.env` | **Declarative Automation Bundles** | `databricks.yml` con targets dev, test y prod |
+
+## Expectations
+
+Son las reglas de calidad de una pipeline: un nombre, una condición y qué hacer con la fila que no la cumple.
+
+| SQL | Qué pasa con la fila mala |
+|---|---|
+| `EXPECT (...)` | entra igual y se cuenta en las métricas |
+| `EXPECT (...) ON VIOLATION DROP ROW` | se descarta y se cuenta |
+| `EXPECT (...) ON VIOLATION FAIL UPDATE` | para la carga hasta que alguien lo mire |
+
+La cuarentena no viene de serie. Se hace como aquí: otra tabla con las filas que no cumplen.
 
 ## Auto Loader no es solo un stream de ficheros
 
@@ -75,10 +87,13 @@ Esto entra en el examen y se hace en
   gestionados.
 - **Gold:** vistas materializadas y streaming tables, y en qué se diferencian de una vista y una tabla.
 - **Lakeflow Jobs:** crear tasks de notebook, SQL, dashboard y pipeline, con ramas, bucles y los tres
-  triggers. Leer el historial de runs y el grafo de tareas.
+  triggers de la guía (*scheduled*, *file arrival* y *table update*). Leer el historial de runs y el
+  grafo de tareas.
 - **CI/CD:** Git folders desde el workspace y desplegar un bundle con la CLI (`databricks bundle
   validate`, `deploy` y `run`), con variables por target.
-- **Unity Catalog:** tablas gestionadas y externas, y pasar de una a otra. `GRANT`, `REVOKE` y `DENY`.
+- **Unity Catalog:** tablas gestionadas y externas, y pasar de externa a gestionada con `ALTER TABLE ... SET
+  MANAGED`. `GRANT` y `REVOKE`. La guía nombra también `DENY`, pero Unity Catalog no lo tiene: solo existe
+  en el catálogo antiguo, `hive_metastore`.
 - **Seguridad fina:** filtros por fila, máscaras por columna y políticas ABAC.
 - **Diagnóstico:** clústeres que no arrancan, librerías en conflicto y predictive optimization.
 

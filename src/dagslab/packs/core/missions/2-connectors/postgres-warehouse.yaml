@@ -8,9 +8,10 @@ minutes: 120
 workspace: lab
 lesson: connections
 goal: |
-  Añade a tu stack una base de datos para datos (no la de Airflow) y escribe el DAG
-  `orders_to_pg`, que carga data/input/orders.csv en ella y reconstruye un mart de
-  clientes con SQL.
+  Añade a tu stack una base de datos para datos (no la de Airflow) y escribe
+  dags/orders_to_pg.py: un DAG `orders_to_pg` con tres tareas en cadena (create_tables,
+  load_orders y build_mart) que carga data/input/orders.csv en ella y reconstruye un mart
+  de clientes con SQL.
 rules:
 - 'Servicio `warehouse` en tu compose: postgres:16, usuario y base `warehouse`, contraseña WAREHOUSE_PASSWORD
   desde .env, volumen propio, healthcheck. Publica el 5433 para mirarlo desde tu máquina.'
@@ -134,9 +135,9 @@ hints:
   la red de compose el host es el nombre del servicio y el puerto es el 5432, no el publicado.
 - Con template_searchpath="/opt/airflow/dags/sql" en el @dag, sql="schema.sql" lee el fichero
   (los .sql se renderizan como plantillas).
-- 'PostgresHook(postgres_conn_id="warehouse").get_conn() da una conexión psycopg2: `with conn,
-  conn.cursor() as cur:` hace commit al salir o rollback si algo falla. delete + insert dentro
-  de esa transacción es una carga atómica.'
+- 'PostgresHook(postgres_conn_id="warehouse").get_conn() da una conexión de psycopg 3: `with
+  conn, conn.cursor() as cur:` hace commit al salir (o rollback si algo falla) y cierra la conexión.
+  delete + insert dentro de esa transacción es una carga atómica.'
 reading:
 - title: Managing connections
   url: https://airflow.apache.org/docs/apache-airflow/3.4.1/howto/connection.html

@@ -21,7 +21,8 @@ def test_writes_sorted_csv(tmp_path, monkeypatch):
     out = tmp_path / "x" / "orders.csv"
     op = ShopOrdersToCsvOperator(task_id="t", since="S", before="E", output_path=str(out))
     assert op.execute({}) == str(out)
-    rows = list(csv.DictReader(open(out)))
+    with open(out, newline="") as f:
+        rows = list(csv.DictReader(f))
     assert [r["id"] for r in rows] == ["C", "A", "B"]
     assert list(rows[0]) == ["id", "customer", "amount", "status", "updated_at"]
     assert seen == {"since": "S", "before": "E"}

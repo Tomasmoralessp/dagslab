@@ -14,7 +14,8 @@ goal: |
   un fichero _SUCCESS. Escribe un trigger y un sensor deferrable que esperen ese marcador
   sin ocupar un worker, y un DAG que, cuando llegue, una las partes.
 rules:
-- 'plugins/shop/triggers.py: FileReadyTrigger(BaseTrigger)(path, poke_interval). serialize() devuelve
+- 'plugins/shop/triggers.py: FileReadyTrigger(BaseTrigger)(path, poke_interval), que guarda los
+  dos argumentos en atributos con el mismo nombre. serialize() devuelve
   su ruta de import completa (shop.triggers.FileReadyTrigger) y sus argumentos; run() es asíncrono
   y emite un TriggerEvent cuando el fichero existe.'
 - 'plugins/shop/sensors.py: FileReadySensor(BaseSensorOperator) con path como template_field.
@@ -70,3 +71,10 @@ reading:
   url: https://airflow.apache.org/docs/apache-airflow/3.4.1/authoring-and-scheduling/deferring.html
 - title: Sensors
   url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/sensors.html
+expected: |
+  Mientras falta _SUCCESS, wait_for_landing está en deferred. Cuando llega, se escribe
+  data/output/landing/2026-12-15.csv:
+    event_id,kind,qty
+    E0000,view,6
+    E0001,buy,9
+    ...

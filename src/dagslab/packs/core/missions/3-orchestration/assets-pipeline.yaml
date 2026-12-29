@@ -55,3 +55,11 @@ reading:
   url: https://airflow.apache.org/docs/apache-airflow/3.4.1/authoring-and-scheduling/asset-scheduling.html
 - title: 'DuckDB: CSV y Parquet'
   url: https://duckdb.org/docs/stable/data/overview
+expected: |
+  data/staging/orders.parquet
+  data/output/report/customer_totals.csv
+    customer,orders,total
+    gara,4,687.49
+    fabio,4,600.81
+    ...
+  Al lanzar orders_stage, orders_report arranca solo: su run_id empieza por asset_triggered__.

@@ -84,8 +84,6 @@ def test_every_mission_has_three_hints_a_lesson_and_reading(name):
     assert bad == []
 
 
-@pytest.mark.xfail(strict=False, reason="assets-pipeline, shop-api, deferrable-sensor and "
-                                        "dag-testing have no `expected` yet")
 def test_every_mission_shows_what_is_expected():
     packs = [load_pack(BUNDLED_PACKS_DIR / name) for name in BUNDLED_PACKS]
     assert [lm.global_id for p in packs for lm in p.missions if not lm.mission.expected] == []
@@ -99,9 +97,6 @@ def test_every_mission_is_in_the_order_once(name):
     assert [lm.id for lm in pack.missions if lm.id not in order] == []
 
 
-# INTEGRATOR: remove this xfail when every branch is merged. Until then the order names
-# missions that are still being written in other branches.
-@pytest.mark.xfail(strict=False, reason="missions of the order that are not merged yet")
 @pytest.mark.parametrize("name", BUNDLED_PACKS)
 def test_every_mission_of_the_order_exists(name):
     pack = load_pack(BUNDLED_PACKS_DIR / name)

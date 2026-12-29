@@ -78,8 +78,8 @@ criteria:
     title: los tipos y las columnas técnicas son los pedidos
     service: spark
     query: >-
-      select concat_ws(' ', typeof(business_date), typeof(total), typeof(updated_at), typeof(_ingested_at),
-      count_if(_ingested_at is null)) from delta.`/data/.check/bronze` group by all
+      select concat_ws(' ', typeof(max(business_date)), typeof(max(total)), typeof(max(updated_at)),
+      typeof(max(_ingested_at)), count_if(_ingested_at is null)) from delta.`/data/.check/bronze`
     expect: date decimal(10,2) timestamp timestamp 0
   - type: command_output
     title: con otra carpeta, todo de una vez, también acierta

@@ -22,7 +22,8 @@ rules:
     ticket_lines.csv (line_id,ticket_id,product_id,quantity,line_total), locations.csv
     (location_id,name) y products.csv (product_id,category). Los dos catálogos llegan enteros cada día."
   - "bronze/tickets, bronze/ticket_lines, bronze/locations y bronze/products: las columnas de origen como
-    string, más _delivered_on date (el día de la entrega), _source_file string y _ingested_at timestamp.
+    string, más _delivered_on date (el día de la entrega), _source_file string (solo el nombre) y
+    _ingested_at timestamp.
     Nunca se modifica ni se borra: propiedad delta.appendOnly=true. Repetir un día no lo carga otra vez."
   - "La versión actual de un ticket es la de updated_at más reciente de todo bronze, sea de la entrega que
     sea. Sus líneas pueden venir repetidas en la misma entrega o en otra: line_id es único."

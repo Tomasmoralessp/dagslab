@@ -37,6 +37,8 @@ rules:
     la vez."
   - "Haz un backfill del 2026-12-01 al 2026-12-05 con los datos de data/billing/landing. Los cinco runs tienen
     que acabar en success."
+  - "Al activar el DAG, Airflow crea también un run del último día cerrado. De ese día no hay entrega, así que
+    falla en bronze. Es lo correcto: una entrega que no llega tiene que verse."
   - "Un DESIGN.md corto en la carpeta del proyecto: qué decidiste, por qué y qué cambiaría en producción."
 criteria:
   - {type: compose_valid}

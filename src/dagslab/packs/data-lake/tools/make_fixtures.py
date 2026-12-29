@@ -441,7 +441,7 @@ def schema_evolution(root: Path) -> None:
         names = list(old)
         files = {d: [_pick(t, *TICKET) for t in old[d]] for d in names[:2]}
         for d in names[2:]:
-            files[d] = [{k: v for k, v in t.items() if k != "shift_id"} for t in new[d]]
+            files[d] = [{k: v for k, v in t.items() if k not in ("shift_id", "opened_at")} for t in new[d]]
         files[names[3]] = [{**t, "tip": "1.00"} for t in files[names[3]]]  # nobody announced it
         bad = {names[1]: ("12,50 EUR", "bad_type"), names[4]: ("-8.00", "negative_total")}
         good, rejected = [], []
@@ -465,6 +465,8 @@ def schema_evolution(root: Path) -> None:
                     good.append([t["ticket_id"], t["business_date"], t["status"], t[amount],
                                  t.get("channel", "")])
             rng.shuffle(files[d])
+            if seed == 71 and d in (names[1], names[4]):  # same columns, another order
+                files[d] = [dict(reversed(t.items())) for t in files[d]]
             write_csv(files[d], raw / f"{d}.csv")
         table(out / "tickets.csv", "ticket_id,business_date,status,total,channel", sorted(good))
         table(out / "quarantine.csv", "batch,ticket_id,reason",

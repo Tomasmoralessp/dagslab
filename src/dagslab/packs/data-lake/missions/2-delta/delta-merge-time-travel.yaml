@@ -27,7 +27,8 @@ rules:
   - "Cada commit guarda en userMetadata el nombre del lote, que es el del fichero sin extensión:
     2026-12-03. Así DESCRIBE HISTORY dice qué lote hizo cada versión."
   - "`python /jobs/restore_before.py <tabla> <lote>` busca en el historial la primera versión de ese lote y
-    devuelve la tabla a la versión anterior con RESTORE. Si el lote no está en el historial, o no hay
+    devuelve la tabla a la versión anterior con RESTORE. El lote malo puede haberse cargado más de una
+    vez: cuenta la primera. Si el lote no está en el historial, o no hay
     versión anterior, termina con un código distinto de 0 y no toca la tabla."
   - "La reparación completa es: cargar los cuatro lotes de landing, restore_before con 2026-12-03,
     cargar fixed/2026-12-03.csv y volver a cargar landing/2026-12-04.csv."
@@ -55,12 +56,12 @@ criteria:
     title: tras el lote malo, la reparación deja la tabla correcta, también al repetirla
     service: spark
     command: &repair >-
-      cd /data/delta-merge;
-      for day in 01 02 03 04; do python /jobs/merge_tickets.py landing/2026-12-$day.csv
+      raw=/data/delta-merge;
+      for day in 01 02 03 04; do python /jobs/merge_tickets.py $raw/landing/2026-12-$day.csv
       /data/.check/tickets || exit 1; done;
       python /jobs/restore_before.py /data/.check/tickets 2026-12-03 &&
-      python /jobs/merge_tickets.py fixed/2026-12-03.csv /data/.check/tickets &&
-      python /jobs/merge_tickets.py landing/2026-12-04.csv /data/.check/tickets &&
+      python /jobs/merge_tickets.py $raw/fixed/2026-12-03.csv /data/.check/tickets &&
+      python /jobs/merge_tickets.py $raw/landing/2026-12-04.csv /data/.check/tickets &&
       python /data/.fixtures/export.py "select ticket_id, location_id, business_date, status, total,
       updated_at from delta.\`/data/.check/tickets\` order by ticket_id" /data/.check/tickets.csv
     input: {tools/export.py: data/.fixtures/export.py}
@@ -82,16 +83,17 @@ criteria:
       if python /jobs/restore_before.py /data/.check/tickets 2030-01-01 >/tmp/restore.log 2>&1; then
       echo "restore_before.py acabó con código 0 con un lote que no está en el historial"; exit 1; fi
   - type: command_output
-    title: con otros tickets, lo mismo, y una fila atrasada no pisa a la nueva
+    title: con otros tickets y el lote malo cargado dos veces, lo mismo, y una fila atrasada no pisa a la nueva
     service: spark
     command: >-
-      cd /data/.fixtures/raw;
-      for file in landing/2026-12-01 landing/2026-12-02 landing/2026-12-03 landing/2026-12-04; do
-      python /jobs/merge_tickets.py $file.csv /data/.check/tickets || exit 1; done;
+      raw=/data/.fixtures/raw;
+      for file in landing/2026-12-01 landing/2026-12-02 landing/2026-12-03 landing/2026-12-04
+      landing/2026-12-03; do
+      python /jobs/merge_tickets.py $raw/$file.csv /data/.check/tickets || exit 1; done;
       python /jobs/restore_before.py /data/.check/tickets 2026-12-03 &&
-      python /jobs/merge_tickets.py fixed/2026-12-03.csv /data/.check/tickets &&
-      python /jobs/merge_tickets.py landing/2026-12-04.csv /data/.check/tickets &&
-      python /jobs/merge_tickets.py stale.csv /data/.check/tickets &&
+      python /jobs/merge_tickets.py $raw/fixed/2026-12-03.csv /data/.check/tickets &&
+      python /jobs/merge_tickets.py $raw/landing/2026-12-04.csv /data/.check/tickets &&
+      python /jobs/merge_tickets.py $raw/stale.csv /data/.check/tickets &&
       python /data/.fixtures/export.py "select ticket_id, location_id, business_date, status, total,
       updated_at from delta.\`/data/.check/tickets\` order by ticket_id" /data/.check/tickets.csv
     input:

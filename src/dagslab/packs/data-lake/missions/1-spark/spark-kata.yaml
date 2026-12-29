@@ -28,7 +28,8 @@ steps:
       Escribe spark/Dockerfile:
         - parte de python:3.13-slim-trixie, el mismo Python 3.13 que usa la imagen de Airflow;
         - instala Java 21 (openjdk-21-jre-headless), procps y curl con apt;
-        - instala "pyspark[connect]==4.3.0" con pip. Ese paquete trae Spark entero. Define
+        - instala "pyspark[connect]==4.3.0" y "pandas<3" con pip. El primero trae Spark entero.
+          Con pandas 3, Spark 4.3 suelta un aviso en cada trabajo. Define
           SPARK_HOME=/usr/local/lib/python3.13/site-packages/pyspark;
         - descarga en $SPARK_HOME/jars los dos jars de Delta 4.5.0 desde Maven:
           https://repo1.maven.org/maven2/io/delta/delta-spark_2.13/4.5.0/delta-spark_2.13-4.5.0.jar
@@ -38,7 +39,8 @@ steps:
           arranca con él (USER). Hadoop falla si el uid no tiene nombre.
       En spark/spark-defaults.conf: spark.master local[4], spark.driver.memory 2g,
       spark.sql.shuffle.partitions 4, spark.sql.session.timeZone UTC, y las dos líneas que activan
-      Delta (spark.sql.extensions y spark.sql.catalog.spark_catalog). Están en la lección.
+      Delta (spark.sql.extensions y spark.sql.catalog.spark_catalog). Están en la lección. Añade
+      spark.sql.connect.serverStacktrace.enabled false: tus errores saldrán sin cien líneas de Java.
     checks:
       - {type: dockerfile_from, path: spark/Dockerfile, image: "python:3.13-slim-trixie"}
       - type: file_matches

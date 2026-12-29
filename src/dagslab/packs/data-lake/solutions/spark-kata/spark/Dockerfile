@@ -5,7 +5,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # The pyspark package ships Spark itself (jars and scripts); [connect] adds the client libraries.
-RUN pip install --no-cache-dir "pyspark[connect]==4.3.0"
+# Spark 4.3 still warns on every job with pandas 3.
+RUN pip install --no-cache-dir "pyspark[connect]==4.3.0" "pandas<3"
 ENV SPARK_HOME=/usr/local/lib/python3.13/site-packages/pyspark
 
 # Delta Lake is two jars.

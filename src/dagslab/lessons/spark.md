@@ -23,6 +23,8 @@ arquitectura del cómputo serverless y estándar de Databricks. Consecuencias:
 
 - No hay `spark.sparkContext` ni RDD. Se trabaja con DataFrames y SQL.
 - El servidor sigue vivo entre scripts, y su UI (puerto 4040) guarda lo que has lanzado.
+- Las rutas se resuelven en el servidor, que no conoce la carpeta desde la que lanzas el script. Usa
+  siempre rutas absolutas.
 - Una UDF viaja serializada: cliente y servidor necesitan la misma versión menor de Python.
 
 El servidor se configura en `$SPARK_HOME/conf/spark-defaults.conf`. Delta Lake necesita sus dos jars

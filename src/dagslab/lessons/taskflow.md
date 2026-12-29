@@ -42,9 +42,9 @@ numbers() ──XCom──▶ total(xs)
 ## Dónde va el código
 
 - **Dentro de las tareas:** todo lo que lee datos, llama APIs o hace cálculos.
-- **Fuera (al importar el fichero):** solo la definición del DAG. El dag-processor importa
-  tus ficheros cada pocos segundos, y si al importar haces trabajo de verdad, lo repites
-  cientos de veces al día.
+- **Fuera (al importar el fichero):** solo la definición del DAG. El dag-processor vuelve a
+  importar tus ficheros cada 30 s por defecto, y si al importar haces trabajo de verdad, lo
+  repites miles de veces al día.
 
 ## Errores típicos
 

@@ -31,8 +31,10 @@ producer.stage ──(evento de asset)──▶ scheduler ──▶ run de consu
   `airflow dags test` no se disparan los consumidores: para verlo, ejecuta el productor de
   verdad (UI o `airflow dags trigger`).
 - El consumidor tiene que estar **activo** (unpaused).
-- `schedule=[a, b]` espera a que se actualicen los dos. También hay expresiones:
-  `schedule=(a | b)`.
+- Con un solo asset o con `schedule=(a | b)`, cada evento crea **un run**. Es así desde
+  Airflow 3.4: antes, varios eventos pendientes se juntaban en uno. Para volver a juntarlos,
+  `AssetTriggeredTimetable(..., batch_asset_events=True)`.
+- `schedule=[a, b]` espera a que se actualicen los dos y consume juntos sus eventos.
 - Dentro del consumidor, `triggering_asset_events` dice qué eventos lo dispararon.
 - Airflow no mira el fichero: confía en la tarea. Escribe de forma atómica (temporal y
   `os.replace`) para que nadie lea uno a medias.

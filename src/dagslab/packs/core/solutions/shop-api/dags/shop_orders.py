@@ -1,8 +1,7 @@
 """Daily export of the shop orders updated in each data interval."""
 from datetime import datetime
 
-from airflow.sdk import dag
-from airflow.timetables.interval import CronDataIntervalTimetable
+from airflow.sdk import CronDataIntervalTimetable, dag
 
 from shop.operators import ShopOrdersToCsvOperator
 

@@ -21,9 +21,17 @@ rules:
 steps:
   - title: Carpeta, .env y .gitignore
     explain: |
-      Crea dags/, logs/, plugins/ y data/. En .env define AIRFLOW_UID (en Mac/Linux,
-      el resultado de `id -u`), POSTGRES_PASSWORD y AIRFLOW_JWT_SECRET (una cadena larga
-      y aleatoria: `openssl rand -hex 32`). Añade .env y logs/ a .gitignore.
+      Crea dags/, logs/, plugins/ y data/ tú, antes de arrancar nada: en Linux, si no
+      existen, Docker las crea como root y luego no puedes escribir en ellas.
+      En .env define tres claves, una por línea y con el valor ya escrito (.env no ejecuta
+      comandos, así que `$(id -u)` dentro no funciona):
+        AIRFLOW_UID         el número que imprime `id -u` (suele ser 501 en macOS y 1000 en Linux)
+        POSTGRES_PASSWORD   la contraseña que quieras
+        AIRFLOW_JWT_SECRET  una cadena larga y aleatoria: `openssl rand -hex 32`
+      AIRFLOW_UID es el usuario con el que corren los contenedores de Airflow. En Linux tiene
+      que ser el tuyo o no podrán escribir en logs/ ni en data/. En macOS, Docker Desktop
+      traduce los permisos y casi cualquier número funciona, pero pon el tuyo y tu stack
+      servirá en los dos. Añade .env y logs/ a .gitignore.
     checks:
       - {type: file_exists, path: dags}
       - {type: file_exists, path: data}
@@ -79,7 +87,9 @@ steps:
       (AIRFLOW__CORE__EXECUTION_API_SERVER_URL, apuntando a
       http://airflow-apiserver:8080/execution/) y el secreto JWT compartido
       (AIRFLOW__API_AUTH__JWT_SECRET). Los secretos se leen de .env con ${VAR}.
-      Monta ./dags y ./data en /opt/airflow/dags y /opt/airflow/data, y publica el 8080
+      Usa `user: "${AIRFLOW_UID}:0"` para que los contenedores escriban con tu usuario (el
+      grupo tiene que ser 0). Monta ./dags, ./logs, ./plugins y ./data en la carpeta del
+      mismo nombre dentro de /opt/airflow, y publica el 8080
       del api-server. Por defecto el dag-processor busca ficheros de DAG nuevos cada 300 s;
       en el lab bájalo a 30 con AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL.
     checks:
@@ -128,7 +138,9 @@ steps:
   - title: Arranca el stack
     explain: |
       `docker compose up -d --build` y espera. Si algo no arranca, `docker compose ps` y
-      `docker compose logs <servicio>` te dicen por qué. Comprueba también
+      `docker compose logs <servicio>` te dicen por qué. Si ves `Permission denied` en
+      /opt/airflow/logs, revisa AIRFLOW_UID y de quién son las carpetas (`ls -ln`).
+      Comprueba también
       http://localhost:8080 en el navegador.
     checks:
       - {type: service_completed, service: airflow-init}
@@ -165,7 +177,7 @@ hints:
     `<<: *airflow-common`), `env_file: .env`, interpolación `${VAR}`,
     `depends_on` con `condition: service_healthy` y `service_completed_successfully`,
     `user: "${AIRFLOW_UID}:0"`. La conexión a postgres tiene la forma
-    `postgresql+psycopg2://usuario:${POSTGRES_PASSWORD}@postgres/airflow`.
+    `postgresql+psycopg://usuario:${POSTGRES_PASSWORD}@postgres/airflow`.
   - |
     Esqueleto:
       x-airflow-common: &airflow-common

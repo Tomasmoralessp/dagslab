@@ -13,6 +13,7 @@ goal: |
   partición data/output/daily/date=YYYY-MM-DD/orders.csv. Después rellena la primera
   semana de diciembre con un backfill.
 rules:
+  - "Al menos dos tareas, todas TaskFlow (@task)."
   - "La fecha de la partición es data_interval_start. Nunca datetime.now()."
   - "Un pedido entra si data_interval_start <= created_at < data_interval_end (UTC)."
   - "Salida con cabecera order_id,customer,amount, ordenada por order_id. Un día sin
@@ -25,8 +26,8 @@ steps:
     explain: |
       En Airflow 3.4, `schedule="@daily"` usa CronTriggerTimetable: el run no tiene
       intervalo (data_interval_start == data_interval_end). Para trabajar por intervalos,
-      usa `CronDataIntervalTimetable("@daily", timezone="UTC")` (de
-      airflow.timetables.interval). El run que se dispara el día D procesa el día D-1.
+      usa `CronDataIntervalTimetable("@daily", timezone="UTC")` (de airflow.sdk).
+      El run que se dispara el día D procesa el día D-1.
     checks:
       - {type: dag_no_import_errors}
       - type: dag_structure

@@ -43,7 +43,8 @@ rules:
   carpeta (tickets.csv y al final _SUCCESS) y el run tiene que acabar en success con el día
   liquidado.'
 - 'La espera real dura horas: mientras espera, la tarea no puede ocupar un hueco de worker.'
-- No cambies el nombre del DAG, ni el de la tarea wait_for_export, ni la carpeta donde el TPV deja los ficheros.
+- 'No cambies el nombre del DAG, ni el de sus tareas, ni su orden (wait_for_export, load_tickets,
+  settle_day), ni la carpeta donde el TPV deja los ficheros.'
 - 'Subir el timeout, o relanzar cada mañana, no es arreglarlo.'
 criteria:
 - type: compose_valid
@@ -58,7 +59,7 @@ criteria:
     as d from mart.daily_settlement where business_date between '2026-12-01' and '2026-12-07'
     group by business_date) t
   expect: '2026-12-01,31,1297.10;2026-12-02,30,1333.00;2026-12-03,34,1964.20;2026-12-04,39,1926.00;2026-12-05,36,1747.30;2026-12-06,35,1630.00;2026-12-07,39,1841.20'
-  explain: |-
+  explain: >-
     a mart.daily_settlement le faltan noches o no cuadran. Los runs del 5 al 7 murieron
     esperando el fichero. Cuando el sensor funcione, vuelve a ejecutarlos.
 - type: dag_no_import_errors

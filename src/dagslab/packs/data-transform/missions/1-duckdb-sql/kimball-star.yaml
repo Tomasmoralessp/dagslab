@@ -78,6 +78,7 @@ criteria:
     data/.dagslab/dates.csv: expected/dates.csv
     data/.dagslab/reconciliation.csv: expected/reconciliation.csv
 - type: command_output
+  pause: billing_star
   title: correcto en otros días, con más huérfanos y repitiendo uno antiguo
   service: airflow-scheduler
   command: bash /opt/airflow/data/.dagslab/scenario.sh 2026-11-20 2026-11-21 2026-11-22 2026-11-23 2026-11-21

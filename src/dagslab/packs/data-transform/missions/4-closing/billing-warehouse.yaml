@@ -118,6 +118,7 @@ criteria:
     data/.dagslab/daily_billing.csv: expected/daily_billing.csv
     data/.dagslab/fact_ticket_lines.csv: expected/fact_ticket_lines.csv
 - type: command_output
+  pause: billing_warehouse
   title: siguen llegando entregas (tarde, repetidas, rotas y corregidas) y todo cuadra
   service: airflow-scheduler
   timeout: 2400

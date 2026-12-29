@@ -93,6 +93,7 @@ criteria:
   path: data/output/sql-scd2/sales/2026-12-06.csv
   expected: expected/sales/2026-12-06.csv
 - type: command_output
+  pause: products_scd2
   title: correcto en otros días, y al repetir uno antiguo
   service: airflow-scheduler
   command: bash /opt/airflow/data/.dagslab/scenario.sh 2026-11-11 2026-11-12 2026-11-13 2026-11-14 2026-11-15 2026-11-16 2026-11-13

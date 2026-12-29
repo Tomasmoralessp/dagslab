@@ -80,6 +80,7 @@ criteria:
   command: cd /opt/airflow/dbt/publish && /opt/airflow/dbt_venv/bin/dbt run --select daily_sales
   swap: {broken/daily_sales.sql: dbt/publish/models/daily_sales.sql}
 - type: command_output
+  pause: billing_publish
   title: una columna renombrada para la publicación, y una columna nueva no
   service: airflow-scheduler
   timeout: 1200
@@ -94,6 +95,7 @@ criteria:
     data/.dagslab/daily_sales.csv: expected/schema/daily_sales.csv
     data/.dagslab/quarantine.csv: expected/schema/quarantine.csv
 - type: command_output
+  pause: billing_publish
   title: las líneas malas van a cuarentena, también al repetir el día
   service: airflow-scheduler
   timeout: 1200
@@ -106,6 +108,7 @@ criteria:
     data/.dagslab/daily_sales.csv: expected/few/daily_sales.csv
     data/.dagslab/quarantine.csv: expected/few/quarantine.csv
 - type: command_output
+  pause: billing_publish
   title: un día rechazado deja guardada su cuarentena
   service: airflow-scheduler
   timeout: 1200
@@ -117,6 +120,7 @@ criteria:
   expect:
     data/.dagslab/quarantine.csv: expected/rejected/quarantine.csv
 - type: command_output
+  pause: billing_publish
   title: con demasiadas líneas malas el día no se publica hasta que llega corregido
   service: airflow-scheduler
   timeout: 1200
@@ -133,6 +137,7 @@ criteria:
     data/.dagslab/daily_sales.csv: expected/many/daily_sales.csv
     data/.dagslab/quarantine.csv: expected/many/quarantine.csv
 - type: command_output
+  pause: billing_publish
   title: un ticket repetido no llega a published
   service: airflow-scheduler
   timeout: 1200

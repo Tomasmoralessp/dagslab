@@ -77,6 +77,7 @@ criteria:
     data/.dagslab/location_sales.csv: expected/location_sales.csv
     data/.dagslab/product_sales.csv: expected/product_sales.csv
 - type: command_output
+  pause: billing_dbt
   title: correcto en otros días, y al repetir uno pasado
   service: airflow-scheduler
   timeout: 1200
@@ -94,6 +95,7 @@ criteria:
     data/.dagslab/location_sales.csv: expected/variant/location_sales.csv
     data/.dagslab/product_sales.csv: expected/variant/product_sales.csv
 - type: command_output
+  pause: billing_dbt
   title: con un ticket repetido el run falla y los marts no cambian
   service: airflow-scheduler
   timeout: 1200

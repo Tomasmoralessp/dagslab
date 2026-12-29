@@ -59,7 +59,7 @@ criteria:
     as d from mart.daily_revenue where business_date between '2026-12-01' and '2026-12-07' group
     by business_date) t
   expect: &mart_expect '2026-12-01,33,2365.70;2026-12-02,37,1985.75;2026-12-03,24,1062.30;2026-12-04,38,2006.85;2026-12-05,33,1530.50;2026-12-06,31,1487.10;2026-12-07,34,1779.80'
-  explain: |-
+  explain: >-
     mart.daily_revenue no cuadra con los tickets pagados de cada día. Mira cuántas filas hay por
     día y local, y de qué días son las filas que añade cada run. Si las cuentas salen casi bien,
     comprueba que usas la versión corregida del 3 al 5 y que cuentan los tickets manuales.
@@ -71,7 +71,7 @@ criteria:
   query: &manual select count(*)||','||count(distinct ticket_id)||','||coalesce(sum(total),0) from
     staging.tickets where source='manual'
   expect: &manual_expect '6,6,273.70'
-  explain: |-
+  explain: >-
     los seis tickets con source = 'manual' (días 2 y 4) no están como estaban. No salen de ningún
     fichero, así que ni la limpieza ni la recarga de un día pueden borrarlos. Si los has perdido, están
     en warehouse/init/02_history.sql, que aquí hace de copia de seguridad.
@@ -84,7 +84,7 @@ criteria:
     as d from staging.tickets where business_date between '2026-12-01' and '2026-12-07' group by
     business_date) t
   expect: '2026-12-01,35,2442.50;2026-12-02,40,2053.15;2026-12-03,30,1448.80;2026-12-04,42,2116.65;2026-12-05,38,1665.10;2026-12-06,35,1716.60;2026-12-07,37,1862.70'
-  explain: |-
+  explain: >-
     staging.tickets tiene tickets repetidos, perdidos o con la versión vieja. Del 3 al 5 vale la
     fila del fichero reenviado (updated_at más reciente). El resto de días no se toca.
 - type: sql_assert
@@ -102,7 +102,7 @@ criteria:
         and i.indrelid in ('staging.tickets'::regclass, 'mart.daily_revenue'::regclass)) u
     where t in ('staging.tickets:ticket_id', 'mart.daily_revenue:business_date,location_id')
   expect: 'mart.daily_revenue:business_date,location_id;staging.tickets:ticket_id'
-  explain: |-
+  explain: >-
     falta una clave primaria o una restricción única: en staging.tickets sobre ticket_id y en
     mart.daily_revenue sobre (business_date, location_id). Añádelas con alter table.
 - type: dag_no_import_errors
@@ -128,7 +128,7 @@ criteria:
     string_agg(location_id||','||tickets||','||to_char(revenue,'FM999990.00'), ';' order by location_id,
     tickets) from mart.daily_revenue where business_date='2026-12-08')
   expect: '36,1485.30|L01,9,300.20;L02,10,395.90;L03,14,523.00'
-  explain: |-
+  explain: >-
     tras cargar el 2026-12-08 dos veces y luego su versión corregida, staging o el mart no
     coinciden con el último fichero. Un run tiene que reemplazar su día, no añadir ni ignorar lo nuevo.
 - type: dag_test
@@ -142,7 +142,7 @@ criteria:
   db: billing
   query: *mart_week
   expect: *mart_expect
-  explain: |-
+  explain: >-
     al repetir el run del 2026-12-04 ha cambiado mart.daily_revenue. Mira si el run escribe días que
     no son el suyo, o si al recargar el día se pierden los tickets manuales.
 - type: sql_assert

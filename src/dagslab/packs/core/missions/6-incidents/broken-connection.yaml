@@ -50,7 +50,7 @@ criteria:
     as d from mart.daily_payments where business_date between '2026-12-01' and '2026-12-07'
     group by business_date) t
   expect: '2026-12-01,36,1490.70;2026-12-02,35,1519.90;2026-12-03,52,2080.70;2026-12-04,38,1738.10;2026-12-05,43,1563.90;2026-12-06,40,1634.70;2026-12-07,45,1825.90'
-  explain: |-
+  explain: >-
     a mart.daily_payments le faltan días o no cuadran. Mira en la UI qué tarea falla en los runs
     del 5 al 7 y lee su log. Cuando el DAG funcione, vuelve a ejecutar esos días.
 - type: dag_no_import_errors

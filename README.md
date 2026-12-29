@@ -64,19 +64,19 @@ prove idempotency.
 
 ### Commands
 
-| Command                            | What it does                                                                          |
-| ---------------------------------- | ------------------------------------------------------------------------------------- |
-| `dagslab`                          | where you are and what comes next                                                     |
-| `dagslab list`                     | the curriculum: packs, tracks and missions, with your progress                        |
-| `dagslab start <id>`               | prepare the mission's folder and data, and make it current                            |
-| `dagslab show [id]`                | goal, rules, steps or acceptance criteria                                             |
-| `dagslab check [id]`               | run the checks against your folder and your running stack                             |
-| `dagslab hint [id]`                | reveal the next of three hints                                                        |
-| `dagslab learn [topic]`            | lessons (`airflow-stack`, `taskflow`, `data-intervals`)                               |
-| `dagslab solution [id]`            | the reference solution (asks first, marks the mission assisted)                       |
-| `dagslab doctor`                   | environment check                                                                     |
-| `dagslab pack init/install/remove` | create a pack, install one from a folder or a git URL (private repos work), remove it |
-| `dagslab validate`                 | for authors: run every reference solution through its checks                          |
+| Command                            | What it does                                                                           |
+| ---------------------------------- | -------------------------------------------------------------------------------------- |
+| `dagslab`                          | where you are and what comes next                                                      |
+| `dagslab list`                     | the curriculum with your progress (`--pack <name>` for one pack, `--all` to unfold it) |
+| `dagslab start <id>`               | prepare the mission's folder and data, and make it current                             |
+| `dagslab show [id]`                | goal, rules, steps or acceptance criteria, expected result and reading                 |
+| `dagslab check [id]`               | run the checks against your folder and your running stack                              |
+| `dagslab hint [id]`                | reveal the next of three hints                                                         |
+| `dagslab learn [topic]`            | the lessons, grouped by pack and track (`--pager` to page through a long one)          |
+| `dagslab solution [id]`            | the reference solution (asks first, marks the mission assisted)                        |
+| `dagslab doctor`                   | environment check                                                                      |
+| `dagslab pack init/install/remove` | create a pack, install one from a folder or a git URL (private repos work), remove it  |
+| `dagslab validate`                 | for authors: run every reference solution through its checks                           |
 
 Your work lives in `~/dagslab-work/`:
 
@@ -131,10 +131,16 @@ Planned (see [docs/DESIGN.md](docs/DESIGN.md)):
 
 ```bash
 uv venv && uv pip install -e '.[dev]'
-pytest                    # fast, no Docker
-dagslab validate          # every reference solution through its checks, in a throwaway
-                          # stack (needs Docker and a free port 8080)
+pytest                              # fast, no Docker
+ruff check && mypy
+dagslab validate                    # every reference solution through its checks, in throwaway stacks
+dagslab validate --pack core        # one pack, or one mission with -m <id>
 ```
+
+`validate` needs Docker and the ports of the stacks it starts (8080 for Airflow). It uses its own
+Compose project names, so it never touches your `lab` stack. Two validations at once wait for
+each other only if they share a port. Incident missions run twice: first the broken project,
+which must fail, and then the solution.
 
 A mission is one YAML file, plus:
 
@@ -143,7 +149,15 @@ A mission is one YAML file, plus:
 - `packs/<pack>/fixtures/<id>/`: starting files, hidden variants and expected outputs.
 
 The check catalogue is in `src/dagslab/checks/library.py`. The code run inside your
-container is `src/dagslab/checks/inspector.py`.
+container is `src/dagslab/checks/inspector.py`. The newer missions share a synthetic restaurant
+billing dataset, generated from a seed:
+
+```bash
+python -m dagslab.datasets.billing /tmp/billing --seed 7 --variant duplicates
+```
+
+On GitHub, `CI` runs lint, types, tests and the wheel on every push. `validate.yml` runs the missions
+against real stacks on arm64, by hand, every night and on pull requests that touch them.
 
 ## License
 

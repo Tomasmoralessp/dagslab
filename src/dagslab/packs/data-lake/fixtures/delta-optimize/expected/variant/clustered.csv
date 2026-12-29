@@ -1,0 +1,4 @@
+fact,value
+rows,1625
+clustered_by,business_date product_id
+optimized,yes

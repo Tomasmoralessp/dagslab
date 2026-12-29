@@ -112,7 +112,7 @@ def tilde(path: Path) -> str:
 
 
 def fmt_minutes(minutes: int) -> str:
-    if minutes < 120:
+    if minutes < 100:
         return f"{minutes} min"
     hours, rest = divmod(minutes, 60)
     return f"{hours} h {rest}" if rest else f"{hours} h"

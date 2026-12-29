@@ -1,0 +1,4 @@
+version,operation,files_added,files_removed,rows_added
+0,WRITE,1,0,26
+1,WRITE,1,0,26
+2,WRITE,1,2,52

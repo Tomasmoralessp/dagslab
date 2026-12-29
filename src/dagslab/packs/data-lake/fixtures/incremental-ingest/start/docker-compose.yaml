@@ -1,0 +1,25 @@
+# Reference solution: one Spark Connect server with Delta Lake.
+services:
+  spark:
+    build:
+      context: ./spark
+      args:
+        SPARK_UID: ${AIRFLOW_UID}
+    image: dagslab-lake-spark:4.3.0
+    # SPARK_REMOTE is for the clients: the server itself refuses to start with it
+    command: ["bash", "-c", "unset SPARK_REMOTE; exec $${SPARK_HOME}/sbin/start-connect-server.sh"]
+    environment:
+      SPARK_NO_DAEMONIZE: "1"  # stay in the foreground: the server is the container
+      SPARK_REMOTE: sc://localhost:15002  # what SparkSession.builder.getOrCreate() connects to
+    volumes:
+      - ./jobs:/jobs
+      - ./data:/data
+    ports:
+      - "4040:4040"  # Spark UI
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pyspark.sql import SparkSession; SparkSession.builder.getOrCreate().sql('select 1').collect()"]
+      interval: 10s
+      timeout: 30s
+      retries: 12
+      start_period: 20s
+    restart: always

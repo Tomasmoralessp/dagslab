@@ -1,0 +1,195 @@
+schema_version: 1
+id: stuck-sensor
+title: 'Incidente: el sensor que no se entera'
+level: 3
+track: incidents
+guidance: incident
+minutes: 75
+workspace: project
+lesson: debugging-pipelines
+goal: |
+  Alerta de la guardia, 03:42:
+
+    «[CRITICAL] pos_settlement / wait_for_export ha agotado su timeout. Tercera noche
+    seguida. Días afectados: 5, 6 y 7 de diciembre.»
+
+  Y debajo, el mensaje de quien estaba de guardia:
+
+    «No lo entiendo. El fichero _SUCCESS está en su carpeta desde las 00:40, lo he visto con
+    mis ojos en data/landing/. El sensor se pasa la noche esperando y muere por timeout. Lo
+    más raro es que si lanzo el DAG a mano por la mañana, con `airflow dags test`, pasa en un
+    segundo. Hasta el día 4 funcionaba. Esa tarde alguien hizo limpieza en el repo, pero el
+    DAG no lo tocó nadie. Por la mañana no he relanzado nada, te lo dejo como está.»
+
+  El DAG `pos_settlement` arranca a las 23:30, espera a que el TPV suba la carpeta del día y
+  liquida la caja de cada local. Averigua por qué el sensor no ve un fichero que está ahí,
+  arréglalo y recupera las tres noches.
+
+  Para llegar al estado del incidente, en la carpeta del proyecto:
+
+    mkdir -p logs plugins
+    cp env.example .env        # en Linux, pon en AIRFLOW_UID lo que diga `id -u`
+    docker compose up -d --build --wait
+    bash reproduce.sh          # repite las tres noches, tarda unos tres minutos
+
+  En el lab el timeout del sensor es de 90 segundos (EXPORT_TIMEOUT_SECONDS). `bash deliver.sh
+  2026-12-05` hace de TPV y sube la carpeta de un día. El warehouse se mira con:
+
+    docker compose exec warehouse psql -U billing -d billing
+rules:
+- 'mart.daily_settlement acaba con los días del 1 al 7 de diciembre.'
+- 'El fichero casi siempre llega cuando el run ya está esperando. dagslab lo prueba así: borra
+  data/landing/2026-12-08, lanza en el scheduler el run del 2026-12-08, deja que espere, sube la
+  carpeta (tickets.csv y al final _SUCCESS) y el run tiene que acabar en success con el día
+  liquidado.'
+- 'La espera real dura horas: mientras espera, la tarea no puede ocupar un hueco de worker.'
+- 'No cambies el nombre del DAG, ni el de sus tareas, ni su orden (wait_for_export, load_tickets,
+  settle_day), ni la carpeta donde el TPV deja los ficheros.'
+- 'Subir el timeout, o relanzar cada mañana, no es arreglarlo.'
+criteria:
+- type: compose_valid
+- type: services_healthy
+  services: [warehouse, airflow-apiserver, airflow-scheduler, airflow-dag-processor]
+- type: sql_assert
+  title: las siete noches están liquidadas
+  service: warehouse
+  user: billing
+  db: billing
+  query: select string_agg(d, ';' order by d) from (select business_date||','||sum(tickets)||','||to_char(sum(revenue),'FM999990.00')
+    as d from mart.daily_settlement where business_date between '2026-12-01' and '2026-12-07'
+    group by business_date) t
+  expect: '2026-12-01,31,1297.10;2026-12-02,30,1333.00;2026-12-03,34,1964.20;2026-12-04,39,1926.00;2026-12-05,36,1747.30;2026-12-06,35,1630.00;2026-12-07,39,1841.20'
+  explain: >-
+    a mart.daily_settlement le faltan noches o no cuadran. Los runs del 5 al 7 murieron
+    esperando el fichero. Cuando el sensor funcione, vuelve a ejecutarlos.
+- type: dag_no_import_errors
+- type: dag_structure
+  title: el DAG sigue esperando al TPV antes de cargar
+  dag_id: pos_settlement
+  edges:
+  - [wait_for_export, load_tickets]
+  - [load_tickets, settle_day]
+- type: command_ok
+  title: un fichero que llega con el run ya esperando despierta al sensor
+  service: airflow-scheduler
+  timeout: 700
+  command:
+  - python
+  - -c
+  - |
+    import json, shutil, subprocess, sys, time, urllib.error, urllib.request
+    from pathlib import Path
+
+    API, DAG, DAY = "http://airflow-apiserver:8080", "pos_settlement", "2026-12-08"
+    WHEN = DAY + "T23:30:00Z"
+    folder = Path("/opt/airflow/data/landing") / DAY
+    token = None
+
+    def call(method, path, body=None):
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(API + path, data=data, headers=headers, method=method)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            text = r.read().decode()
+        return json.loads(text) if text else {}
+
+    def fail(message):
+        shutil.rmtree(folder, ignore_errors=True)
+        sys.exit(message)
+
+    subprocess.run(["airflow", "dags", "reserialize"], capture_output=True)
+    token = call("GET", "/auth/token")["access_token"]
+    runs = f"/api/v2/dags/{DAG}/dagRuns"
+    call("PATCH", f"/api/v2/dags/{DAG}", {"is_paused": False})
+    old = call("GET", f"{runs}?logical_date_gte={WHEN}&logical_date_lte={WHEN}")["dag_runs"]
+    for run in old:  # from an earlier check
+        if run["state"] in ("queued", "running"):
+            call("PATCH", f"{runs}/{run['dag_run_id']}", {"state": "failed"})
+        call("DELETE", f"{runs}/{run['dag_run_id']}")
+    shutil.rmtree(folder, ignore_errors=True)
+
+    run_id = call("POST", runs, {"logical_date": WHEN})["dag_run_id"]
+
+    def sensor():
+        tis = call("GET", f"{runs}/{run_id}/taskInstances")["task_instances"]
+        return next((t["state"] for t in tis if t["task_id"] == "wait_for_export"), None)
+
+    waiting, since, deadline = None, None, time.time() + 90
+    while time.time() < deadline:
+        state = sensor()
+        if state in ("deferred", "up_for_reschedule"):
+            waiting = state
+            break
+        if state in ("success", "skipped", "failed", "upstream_failed"):
+            fail(f"sin fichero que esperar, wait_for_export ha acabado en {state}")
+        if state == "running":
+            since = since or time.time()
+            if time.time() - since > 30:
+                break
+        time.sleep(1)
+    if waiting is None:
+        fail("wait_for_export lleva medio minuto en running mientras espera: ocupa un hueco de worker"
+             if since else "wait_for_export no ha llegado a ejecutarse. Mira los logs del scheduler")
+    time.sleep(10)
+
+    folder.mkdir(parents=True)
+    (folder / "tickets.csv").write_text(
+        "ticket_id,location_id,status,total,updated_at\n"
+        "T900001,L01,paid,41.20,2026-12-08T13:20:11Z\n"
+        "T900002,L01,void,18.00,2026-12-08T14:02:45Z\n"
+        "T900003,L02,paid,7.35,2026-12-08T20:41:03Z\n"
+        "T900004,L01,paid,63.05,2026-12-08T21:15:30Z\n"
+        "T900005,L03,void,12.90,2026-12-08T21:55:00Z\n")
+    (folder / "_SUCCESS").write_text("5\n")
+
+    deadline, state = time.time() + 240, "running"
+    while time.time() < deadline and state in ("queued", "running"):
+        time.sleep(3)
+        state = call("GET", f"{runs}/{run_id}")["state"]
+    if state != "success":
+        found = sensor()
+        fail(f"el fichero llegó mientras el sensor esperaba ({waiting}), pero wait_for_export "
+             f"quedó en {found} y el run en {state}. ¿Qué proceso mira el fichero durante la "
+             f"espera, y lo ve?")
+    shutil.rmtree(folder, ignore_errors=True)
+- type: sql_assert
+  title: y la noche que acaba de llegar queda liquidada
+  service: warehouse
+  user: billing
+  db: billing
+  query: select string_agg(location_id||','||tickets||','||to_char(revenue,'FM999990.00'), ';' order
+    by location_id) from mart.daily_settlement where business_date='2026-12-08'
+  expect: 'L01,2,104.25;L02,1,7.35'
+  explain: el run del 2026-12-08 acabó bien, pero mart.daily_settlement no coincide con el fichero
+    (tickets pagados e importe por local).
+hints:
+- Compara los dos casos. Uno funciona (el fichero ya estaba cuando arrancó la tarea, o usas `dags
+  test`) y otro no (el fichero llega después). ¿Qué pasa en medio? Mira en la UI por qué estados
+  pasa wait_for_export.
+- |-
+  Una tarea diferida suelta el worker, y otra pieza del stack sigue mirando por ella. Averigua cuál,
+  y pregúntale lo mismo que te preguntas tú:
+    docker compose exec <servicio> ls -la /opt/airflow/data/landing/2026-12-05
+  Hazlo en cada servicio de Airflow y compara.
+- |-
+  Esqueleto del arreglo:
+    1. que el proceso que espera vea lo mismo que ven los demás (compara los servicios con
+       `docker compose config`)
+    2. docker compose up -d, para recrear lo que haya cambiado
+    3. pruébalo con el scheduler: borra la carpeta de un día, lanza su run, espera a verlo en
+       deferred y ejecuta deliver.sh
+    4. recupera las noches con Clear en la UI, o con un backfill y --reprocess-behavior failed
+       (los runs son de las 23:30: para incluir el día 7, --to-date tiene que ser el 2026-12-08)
+reading:
+- title: Deferrable operators and triggers (3.4.1)
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/authoring-and-scheduling/deferring.html
+- title: FileSensor
+  url: https://airflow.apache.org/docs/apache-airflow-providers-standard/stable/sensors/file.html
+- title: 'Docker Compose: merge y anclas YAML'
+  url: https://docs.docker.com/reference/compose-file/fragments/
+expected: |
+  select business_date, sum(tickets), sum(revenue) from mart.daily_settlement group by 1 order by 1
+  Siete filas, del 2026-12-01 al 2026-12-07. Con el run de una noche en deferred, ejecutar
+  deliver.sh lo despierta en unos segundos.

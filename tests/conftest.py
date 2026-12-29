@@ -26,6 +26,8 @@ class FakeCompose(Compose):
         self.config_error: str | None = None
         self.on_exec: Callable[[str, tuple[str, ...]], Proc] = lambda service, args: OK
         self.calls: list[tuple[str, tuple[str, ...]]] = []
+        self.active_dags: set[str] = set()
+        self.scheduling: list[str] = []  # pauses and unpauses, apart from `calls`
 
     def cmd(self, *args: str, stdin: str | None = None, timeout: int = 600) -> Proc:
         if args[0] == "config":
@@ -36,9 +38,18 @@ class FakeCompose(Compose):
             return Proc(0, "\n".join(json.dumps(c) for c in self.containers), "")
         if args[:2] == ("exec", "-T"):
             service, command = args[2], args[3:]
+            if command[:3] in (("airflow", "dags", "pause"), ("airflow", "dags", "unpause")):
+                return self._schedule(command[2], command[3])
             self.calls.append((service, command))
             return self.on_exec(service, command)
         raise DockerError(f"unexpected docker compose {' '.join(args)}")
+
+    def _schedule(self, action: str, dag_id: str) -> Proc:
+        self.scheduling.append(f"{action} {dag_id}")
+        if (dag_id in self.active_dags) == (action == "unpause"):
+            return Proc(0, "[]", "")  # nothing to change
+        self.active_dags ^= {dag_id}
+        return Proc(0, json.dumps([{"dag_id": dag_id, "is_paused": action == "unpause"}]), "")
 
 
 @pytest.fixture

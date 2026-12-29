@@ -1,0 +1,254 @@
+schema_version: 1
+id: spark-kata
+title: "Kata de Spark: de JSON sucio a un informe"
+level: 2
+track: spark
+guidance: guided
+minutes: 120
+workspace: project
+folder: lakehouse
+lesson: spark
+goal: |
+  Escribe un servicio con Spark 4.3 y Delta Lake, y tres trabajos de PySpark que lo usan:
+  limpian unos tickets en JSON, los cruzan con el catálogo de productos y sacan un informe
+  por día y local. Todavía sin Airflow.
+rules:
+  - Trabajas en ~/dagslab-work/projects/lakehouse. Todo el pack data-lake comparte esta carpeta y
+    este servicio.
+  - "Los trabajos se lanzan dentro del servicio con dos argumentos, la carpeta de entrada y la de
+    salida: `docker compose exec spark python /jobs/clean_tickets.py /data/spark-kata/raw
+    /data/spark-kata/out`. Sin argumentos usan justo esas dos carpetas."
+  - "La sesión se pide siempre con `SparkSession.builder.getOrCreate()`. El trabajo no sabe dónde está
+    Spark: lo dice la variable SPARK_REMOTE."
+  - Cada salida es una carpeta Parquet dentro de la carpeta de salida. Repetir un trabajo la reemplaza.
+  - Nada de inferir esquemas. Los declaras tú.
+steps:
+  - title: Una imagen con Spark y Delta
+    explain: |
+      Escribe spark/Dockerfile:
+        - parte de python:3.13-slim-trixie, el mismo Python 3.13 que usa la imagen de Airflow;
+        - instala Java 21 (openjdk-21-jre-headless), procps y curl con apt;
+        - instala "pyspark[connect]==4.3.0" y "pandas<3" con pip. El primero trae Spark entero.
+          Con pandas 3, Spark 4.3 suelta un aviso en cada trabajo. Define
+          SPARK_HOME=/usr/local/lib/python3.13/site-packages/pyspark;
+        - descarga en $SPARK_HOME/jars los dos jars de Delta 4.5.0 desde Maven:
+          https://repo1.maven.org/maven2/io/delta/delta-spark_2.13/4.5.0/delta-spark_2.13-4.5.0.jar
+          https://repo1.maven.org/maven2/io/delta/delta-storage/4.5.0/delta-storage-4.5.0.jar
+        - copia tu configuración a $SPARK_HOME/conf/spark-defaults.conf;
+        - crea un usuario `spark` de grupo 0 cuyo uid llega en el argumento de build SPARK_UID, y
+          arranca con él (USER). Hadoop falla si el uid no tiene nombre.
+      En spark/spark-defaults.conf: spark.master local[4], spark.driver.memory 2g,
+      spark.sql.shuffle.partitions 4, spark.sql.session.timeZone UTC, y las dos líneas que activan
+      Delta (spark.sql.extensions y spark.sql.catalog.spark_catalog). Están en la lección. Añade
+      spark.sql.connect.serverStacktrace.enabled false: tus errores saldrán sin cien líneas de Java.
+    checks:
+      - {type: dockerfile_from, path: spark/Dockerfile, image: "python:3.13-slim-trixie"}
+      - type: file_matches
+        path: spark/Dockerfile
+        pattern: 'pyspark\[connect\]==4\.3\.0'
+        title: la imagen instala pyspark[connect] 4.3.0
+        explain: 'instala "pyspark[connect]==4.3.0" con pip, con la versión fijada'
+      - type: file_matches
+        path: spark/spark-defaults.conf
+        pattern: '^spark\.sql\.extensions\s+io\.delta\.sql\.DeltaSparkSessionExtension\s*$'
+        title: spark-defaults.conf activa las extensiones de Delta
+        explain: falta spark.sql.extensions con la clase de Delta (mira la lección)
+      - type: file_matches
+        path: spark/spark-defaults.conf
+        pattern: '^spark\.sql\.catalog\.spark_catalog\s+org\.apache\.spark\.sql\.delta\.catalog\.DeltaCatalog\s*$'
+        title: spark-defaults.conf activa el catálogo de Delta
+        explain: falta spark.sql.catalog.spark_catalog con la clase de Delta (mira la lección)
+  - title: El servicio spark
+    explain: |
+      En docker-compose.yaml escribe un servicio `spark`:
+        - build con contexto ./spark y el argumento SPARK_UID: ${AIRFLOW_UID}. En .env pon
+          AIRFLOW_UID con el resultado de `id -u`, así Spark puede escribir en tus carpetas;
+        - arranca $SPARK_HOME/sbin/start-connect-server.sh. En un compose, `$$` es un `$` literal.
+          Con SPARK_NO_DAEMONIZE=1 el script se queda en primer plano. Sin eso, el contenedor
+          termina nada más arrancar;
+        - SPARK_REMOTE=sc://localhost:15002 en environment. Con ella, getOrCreate() se conecta al
+          servidor en vez de arrancar otro Spark. El propio servidor no la quiere: haz `unset
+          SPARK_REMOTE` justo antes de llamar al script;
+        - ./jobs en /jobs y ./data en /data;
+        - publica el 4040, la Spark UI;
+        - un healthcheck que ejecute una consulta de verdad.
+      Pon .env en .gitignore. Después, `docker compose up -d --build --wait`.
+    checks:
+      - {type: compose_valid}
+      - {type: compose_services, services: [spark]}
+      - {type: env_keys, keys: [AIRFLOW_UID]}
+      - {type: compose_env, key: SPARK_REMOTE, value: "sc://localhost:15002", services: [spark],
+         title: SPARK_REMOTE apunta al servidor}
+      - {type: compose_volume, target: /jobs, services: [spark]}
+      - {type: compose_volume, target: /data, services: [spark]}
+      - {type: compose_port, service: spark, published: 4040}
+      - {type: compose_healthchecks, services: [spark]}
+      - type: file_matches
+        path: .gitignore
+        pattern: '^/?\.env\s*$'
+        title: .gitignore excluye .env
+        explain: añade una línea `.env` a .gitignore
+      - {type: services_healthy, services: [spark]}
+      - type: spark_assert
+        title: el servidor es Spark 4.3.0
+        service: spark
+        query: select split(version(), ' ')[0]
+        expect: "4.3.0"
+      - type: command_ok
+        title: Spark escribe y lee una tabla Delta en tu carpeta data
+        service: spark
+        command: >-
+          rm -rf /data/.check && mkdir -p /data/.check && python -c "from pyspark.sql import SparkSession;
+          s = SparkSession.builder.getOrCreate();
+          s.range(3).write.format('delta').save('/data/.check/smoke');
+          assert s.read.format('delta').load('/data/.check/smoke').count() == 3"
+  - title: "clean_tickets.py: esquema, tipos, nulos y duplicados"
+    explain: |
+      raw/tickets.jsonl tiene un ticket por línea, con sus líneas de venta dentro (`lines`, un array).
+      Declara el esquema con StructType y escribe out/tickets con una fila por ticket:
+        ticket_id string, location_id string, business_date date, status string,
+        total decimal(10,2), updated_at timestamp, lines (el array tal cual)
+      Las reglas, en este orden:
+        1. status sin espacios y en minúsculas.
+        2. location_id nulo o en blanco pasa a ser UNKNOWN.
+        3. business_date viene como 2026-12-01 o como 01/12/2026.
+        4. total viene con punto o con coma decimal.
+        5. Fuera las filas sin ticket_id o con un total ilegible.
+        6. De las que quedan, una por ticket_id: la de updated_at más reciente.
+      Spark 4 usa el modo ANSI: un cast imposible no da null, da error.
+    checks:
+      - type: file_matches
+        path: jobs/clean_tickets.py
+        pattern: 'StructType'
+        title: clean_tickets.py declara el esquema
+        explain: declara el esquema con StructType y pásalo a spark.read.schema(...)
+      - type: file_not_matches
+        path: jobs/clean_tickets.py
+        pattern: '(?i)inferSchema'
+        title: clean_tickets.py no infiere el esquema
+      - type: command_output
+        title: out/tickets es correcto, también al repetir
+        service: spark
+        command: >-
+          python /jobs/clean_tickets.py /data/spark-kata/raw /data/spark-kata/out &&
+          python /data/.fixtures/export.py "select ticket_id, location_id, business_date, status, total,
+          updated_at, size(lines) as lines from parquet.\`/data/spark-kata/out/tickets\` order by ticket_id"
+          /data/.check/tickets.csv
+        input: {tools/export.py: data/.fixtures/export.py}
+        clean: ["data/.check/*.csv"]
+        twice: true
+        expect: {data/.check/tickets.csv: expected/visible/tickets.csv}
+      - type: spark_assert
+        title: las columnas tienen el tipo pedido
+        service: spark
+        query: >-
+          select concat_ws(' ', typeof(business_date), typeof(total), typeof(updated_at),
+          typeof(lines[0].quantity)) from parquet.`/data/spark-kata/out/tickets` limit 1
+        expect: date decimal(10,2) timestamp int
+  - title: "sales_lines.py: explode y broadcast join"
+    explain: |
+      Lee out/tickets y raw/products.csv y escribe out/sales, una fila por línea de los tickets pagados:
+        ticket_id, line_number, business_date, location_id, product_id, product_name, category,
+        quantity, line_total decimal(10,2)
+      line_number es la posición dentro del array, empezando en 1. line_total es quantity por
+      unit_price de la línea, no el precio del catálogo.
+      Se ha vendido algún producto que no está en products.csv. Esa venta no se puede perder: su
+      product_name y su category son UNKNOWN.
+      El catálogo es pequeño: pide un broadcast join con F.broadcast() y mira el plan con explain().
+      Tiene que aparecer BroadcastHashJoin y ningún Exchange hashpartitioning para el join.
+    checks:
+      - type: file_matches
+        path: jobs/sales_lines.py
+        pattern: 'broadcast\('
+        title: sales_lines.py pide un broadcast join
+        explain: envuelve el DataFrame pequeño con F.broadcast(...) dentro del join
+      - type: command_output
+        title: out/sales es correcto
+        service: spark
+        command: >-
+          python /jobs/sales_lines.py /data/spark-kata/raw /data/spark-kata/out &&
+          python /data/.fixtures/export.py "select ticket_id, line_number, business_date, location_id,
+          product_id, product_name, category, quantity, line_total
+          from parquet.\`/data/spark-kata/out/sales\` order by ticket_id, line_number"
+          /data/.check/sales.csv
+        input: {tools/export.py: data/.fixtures/export.py}
+        clean: ["data/.check/*.csv"]
+        expect: {data/.check/sales.csv: expected/visible/sales.csv}
+  - title: "daily_report.py: agregados"
+    explain: |
+      Lee out/sales y escribe out/daily, una fila por business_date y location_id:
+        tickets (tickets distintos), units (suma de quantity), revenue decimal(12,2),
+        avg_ticket decimal(10,2) (revenue entre tickets), approx_products (productos distintos con
+        approx_count_distinct)
+      Ojo con tickets: en out/sales un ticket sale tantas veces como líneas tiene.
+      Al final dagslab repite los tres trabajos con otros datos.
+    checks:
+      - type: file_matches
+        path: jobs/daily_report.py
+        pattern: 'approx_count_distinct\('
+        title: daily_report.py usa approx_count_distinct
+        explain: calcula approx_products con F.approx_count_distinct("product_id")
+      - type: command_output
+        title: out/daily es correcto
+        service: spark
+        command: &report >-
+          python /jobs/daily_report.py /data/spark-kata/raw /data/spark-kata/out &&
+          python /data/.fixtures/export.py "select business_date, location_id, tickets, units, revenue,
+          avg_ticket, approx_products from parquet.\`/data/spark-kata/out/daily\`
+          order by business_date, location_id" /data/.check/daily.csv
+        input: {tools/export.py: data/.fixtures/export.py}
+        clean: ["data/.check/*.csv"]
+        expect: {data/.check/daily.csv: expected/visible/daily.csv}
+      - type: command_output
+        title: con otros tickets, los tres trabajos también aciertan
+        service: spark
+        command: >-
+          for job in clean_tickets sales_lines daily_report; do
+          python /jobs/$job.py /data/.fixtures/raw /data/.check/out || exit 1; done;
+          python /data/.fixtures/export.py "select ticket_id, location_id, business_date, status, total,
+          updated_at, size(lines) as lines from parquet.\`/data/.check/out/tickets\` order by ticket_id"
+          /data/.check/tickets.csv &&
+          python /data/.fixtures/export.py "select business_date, location_id, tickets, units, revenue,
+          avg_ticket, approx_products from parquet.\`/data/.check/out/daily\`
+          order by business_date, location_id" /data/.check/daily.csv
+        input:
+          tools/export.py: data/.fixtures/export.py
+          variants/raw/tickets.jsonl: data/.fixtures/raw/tickets.jsonl
+          variants/raw/products.csv: data/.fixtures/raw/products.csv
+        clean: ["data/.check/*"]
+        expect:
+          data/.check/tickets.csv: expected/variant/tickets.csv
+          data/.check/daily.csv: expected/variant/daily.csv
+hints:
+  - |
+    Ve por partes y mira los datos en cada una: `df.printSchema()`, `df.show(truncate=False)` y
+    `df.count()` antes y después de cada regla. Si el servicio no arranca, `docker compose logs spark`.
+    Si una fila desaparece, busca en qué paso.
+  - |
+    Herramientas (F es pyspark.sql.functions): `F.trim`, `F.lower`, `F.nullif`, `F.coalesce`,
+    `F.try_to_date(col, formato)`, `F.regexp_replace`, `col.try_cast("decimal(10,2)")`. Para quedarte
+    con una fila por clave, `F.row_number()` sobre una ventana. Para el array, `F.posexplode`, que da las
+    columnas `pos` y `col`. Para contar sin repetir, `F.countDistinct`.
+  - |
+    Esqueleto de clean_tickets.py:
+      SCHEMA = T.StructType([... los campos sucios como string, lines como ArrayType(StructType) ...])
+      raw = spark.read.schema(SCHEMA).json(...)
+      typed = raw.select(... una expresión por columna ...).where(... filas válidas ...)
+      ventana = Window.partitionBy(...).orderBy(...)
+      typed.withColumn("n", F.row_number().over(ventana)).where(...).drop("n")
+           .write.mode(...).parquet(...)
+reading:
+  - title: Spark Connect
+    url: https://spark.apache.org/docs/4.3.0/spark-connect-overview.html
+  - title: Funciones de PySpark
+    url: https://spark.apache.org/docs/4.3.0/api/python/reference/pyspark.sql/functions.html
+  - title: Rendimiento de Spark SQL (broadcast, shuffle, AQE)
+    url: https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html
+  - title: Modo ANSI
+    url: https://spark.apache.org/docs/4.3.0/sql-ref-ansi-compliance.html
+expected: |
+  data/spark-kata/out/ con tres carpetas Parquet: tickets, sales y daily. El informe empieza así:
+    business_date  location_id  tickets  units  revenue  avg_ticket  approx_products
+    2026-12-01     L01                9     45   399.90       44.43               12
+    2026-12-01     L02               10     54   410.00       41.00               12
+  En http://localhost:4040 ves cada consulta con sus etapas.

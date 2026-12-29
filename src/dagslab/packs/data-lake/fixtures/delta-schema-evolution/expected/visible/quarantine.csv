@@ -1,0 +1,8 @@
+batch,ticket_id,reason
+2026-12-01,T000002,bad_type
+2026-12-02,T000015,bad_type
+2026-12-02,T000018,bad_type
+2026-12-05,,missing_value
+2026-12-05,T000065,negative_total
+2026-12-05,T000068,negative_total
+2026-12-05,T000070,unknown_status

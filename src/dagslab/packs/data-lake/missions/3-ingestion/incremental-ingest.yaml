@@ -1,0 +1,129 @@
+schema_version: 1
+id: incremental-ingest
+title: "Ingesta incremental: cada fichero, una vez"
+level: 3
+track: ingestion
+guidance: semi
+minutes: 90
+workspace: project
+folder: lakehouse
+lesson: databricks-map
+goal: |
+  En una carpeta van cayendo ficheros JSON de los locales. Escribe un trabajo que se lanza cuando quieras y
+  carga en bronze solo lo que no había cargado, sin llevar tú la cuenta: Structured Streaming con
+  checkpoint. Es lo que en Databricks hace Auto Loader. Aquí practicas el mecanismo de
+  Spark que hay debajo, no Auto Loader. La lección cuenta las diferencias.
+rules:
+  - "Trabajas en ~/dagslab-work/projects/lakehouse con el servicio `spark` de spark-kata. Si empiezas
+    aquí, copia env.example a .env, pon tu `id -u` en AIRFLOW_UID y levántalo."
+  - "`python /jobs/ingest_tickets.py <landing> <tabla> <checkpoint>` procesa lo que haya pendiente y
+    termina. No se queda escuchando. Puedes probarlo con data/ingest/landing."
+  - "Cada fichero se carga una sola vez, aunque el trabajo se lance mil veces. Quién se ha cargado lo sabe el
+    checkpoint, no una lista tuya."
+  - "La tabla Delta tiene ticket_id string, location_id string, business_date date, status string, total
+    decimal(10,2), updated_at timestamp, _rescued string, _source_file string (solo el nombre) y
+    _ingested_at timestamp."
+  - "Una línea que no se puede leer, porque está cortada o porque un valor no es de su tipo, no se pierde ni
+    para la carga: entra con la línea original en _rescued. En las buenas, _rescued es null."
+  - "Solo se leen los .jsonl. Los .jsonl.tmp son ficheros a medio subir."
+  - "Un fichero puede llegar tarde y con fecha de modificación antigua, porque lo han copiado
+    conservándola. Hay que cargarlo igual, aunque sea un mes más viejo que el último que viste."
+criteria:
+  - {type: services_healthy, services: [spark]}
+  - type: file_matches
+    path: jobs/ingest_tickets.py
+    pattern: 'readStream'
+    title: la ingesta usa Structured Streaming
+    explain: lee la carpeta con spark.readStream y escribe con writeStream y un checkpoint
+  - type: command_output
+    title: el primer fichero entra entero, con las líneas malas rescatadas
+    service: spark
+    command: >-
+      mkdir -p /data/.check/landing &&
+      cp /data/ingest/landing/2026-12-01.jsonl /data/ingest/landing/2026-12-03.jsonl.tmp /data/.check/landing/ &&
+      python /jobs/ingest_tickets.py /data/.check/landing /data/.check/bronze /data/.check/checkpoint &&
+      python /data/.fixtures/export.py "select _source_file, if(_rescued is null, ticket_id, null) ticket_id,
+      if(_rescued is null, total, null) total, _rescued from delta.\`/data/.check/bronze\`
+      order by 1, 2 nulls first, 4" /data/.check/bronze.csv
+    input: {tools/export.py: data/.fixtures/export.py}
+    clean: ["data/.check/*"]
+    twice: true
+    timeout: 300
+    expect: {data/.check/bronze.csv: expected/visible/first.csv}
+  - type: command_output
+    title: después entra solo lo nuevo, incluido un fichero atrasado con fecha de hace un mes
+    service: spark
+    command: >-
+      cp /data/ingest/landing/2026-12-0[23].jsonl /data/.check/landing/ &&
+      python /jobs/ingest_tickets.py /data/.check/landing /data/.check/bronze /data/.check/checkpoint &&
+      cp /data/ingest/landing/2026-12-01-late.jsonl /data/.check/landing/ &&
+      touch -d '30 days ago' /data/.check/landing/2026-12-01-late.jsonl &&
+      python /jobs/ingest_tickets.py /data/.check/landing /data/.check/bronze /data/.check/checkpoint &&
+      python /jobs/ingest_tickets.py /data/.check/landing /data/.check/bronze /data/.check/checkpoint &&
+      python /data/.fixtures/export.py "select _source_file, if(_rescued is null, ticket_id, null) ticket_id,
+      if(_rescued is null, total, null) total, _rescued from delta.\`/data/.check/bronze\`
+      order by 1, 2 nulls first, 4" /data/.check/bronze.csv
+    input: {tools/export.py: data/.fixtures/export.py}
+    clean: ["data/.check/*.csv"]
+    timeout: 300
+    expect: {data/.check/bronze.csv: expected/visible/all.csv}
+  - type: delta_history
+    title: la tabla solo ha recibido escrituras de streaming
+    service: spark
+    table: delta.`/data/.check/bronze`
+    operations: [STREAMING UPDATE]
+    forbidden: [WRITE, MERGE, DELETE]
+    explain: bronze se llena solo con la consulta de streaming, sin otras escrituras ni limpiezas
+  - type: spark_assert
+    title: los tipos y las columnas técnicas son los pedidos
+    service: spark
+    query: >-
+      select concat_ws(' ', typeof(max(business_date)), typeof(max(total)), typeof(max(updated_at)),
+      typeof(max(_ingested_at)), count_if(_ingested_at is null)) from delta.`/data/.check/bronze`
+    expect: date decimal(10,2) timestamp timestamp 0
+  - type: command_output
+    title: con otra carpeta, todo de una vez, también acierta
+    service: spark
+    command: >-
+      python /jobs/ingest_tickets.py /data/.fixtures/landing /data/.check/bronze /data/.check/checkpoint &&
+      python /data/.fixtures/export.py "select _source_file, if(_rescued is null, ticket_id, null) ticket_id,
+      if(_rescued is null, total, null) total, _rescued from delta.\`/data/.check/bronze\`
+      order by 1, 2 nulls first, 4" /data/.check/bronze.csv
+    input:
+      tools/export.py: data/.fixtures/export.py
+      variants/landing/2026-12-01.jsonl: data/.fixtures/landing/2026-12-01.jsonl
+      variants/landing/2026-12-01-late.jsonl: data/.fixtures/landing/2026-12-01-late.jsonl
+      variants/landing/2026-12-02.jsonl: data/.fixtures/landing/2026-12-02.jsonl
+      variants/landing/2026-12-03.jsonl: data/.fixtures/landing/2026-12-03.jsonl
+      variants/landing/2026-12-03.jsonl.tmp: data/.fixtures/landing/2026-12-03.jsonl.tmp
+    clean: ["data/.check/*"]
+    timeout: 300
+    expect: {data/.check/bronze.csv: expected/variant/all.csv}
+hints:
+  - |
+    Un stream no tiene por qué ser infinito. Busca el trigger que procesa todo lo pendiente y para. Lánzalo
+    dos veces y mira qué guarda en la carpeta del checkpoint (`sources/0`).
+  - |
+    Herramientas: `spark.readStream.schema(...).json(carpeta)` con las opciones `columnNameOfCorruptRecord`
+    (esa columna tiene que estar en tu esquema), `pathGlobFilter` y `maxFileAge`. Lee qué hace maxFileAge
+    por defecto. El nombre del fichero está en `_metadata.file_name`. Para escribir,
+    `trigger(availableNow=True)` y `option("checkpointLocation", ...)`.
+  - |
+    Esqueleto:
+      files = spark.readStream.schema(...).option(...).json(landing)
+      bronze = files.select("*", ... fichero ..., ... momento de carga ...)
+      query = bronze.writeStream.format("delta").option(...).trigger(...).start(tabla)
+      query.awaitTermination()
+reading:
+  - title: Structured Streaming, fuente de ficheros y triggers
+    url: https://spark.apache.org/docs/4.3.0/streaming/apis-on-dataframes-and-datasets.html
+  - title: Delta como destino de un stream
+    url: https://docs.delta.io/delta-streaming/
+  - title: Auto Loader (Databricks)
+    url: https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/
+  - title: COPY INTO (Databricks)
+    url: https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/copy-into/
+expected: |
+  La primera ejecución carga los cuatro .jsonl. La segunda no carga nada.
+    select _source_file, count(*), count(_rescued) from delta.`/data/ingest/bronze` group by 1
+  da una fila por fichero, con dos líneas rescatadas en 2026-12-01.jsonl y otras dos en 2026-12-03.jsonl.

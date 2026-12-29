@@ -1,0 +1,154 @@
+schema_version: 1
+id: delta-optimize
+title: "Rendimiento: ficheros pequeños, clustering y skew"
+level: 4
+track: delta
+guidance: semi
+minutes: 120
+workspace: project
+folder: lakehouse
+lesson: delta
+goal: |
+  Un trabajo que escribe cada pocos minutos ha dejado la tabla de líneas de venta en 24 ficheros
+  minúsculos, y un local vende tanto que una sola tarea hace casi todo el join. Arregla las dos cosas y
+  demuéstralo con hechos: ficheros vivos, historial y filas leídas por tarea. El cronómetro no cuenta.
+rules:
+  - "Trabajas en ~/dagslab-work/projects/lakehouse con el servicio `spark` de spark-kata. Si empiezas
+    aquí, copia env.example a .env, pon tu `id -u` en AIRFLOW_UID y levántalo."
+  - "Te damos dos ficheros en jobs/ y no hace falta que los toques. seed_small_files.py crea la tabla de
+    partida: `docker compose exec spark python /jobs/seed_small_files.py`. stage_metrics.py lee de la
+    Spark UI cuántas filas leyó cada tarea de un shuffle. Su docstring explica cómo se usa."
+  - "`python /jobs/compact_lines.py <tabla>` junta los ficheros con OPTIMIZE y ZORDER BY product_id, porque
+    casi todas las consultas filtran por producto."
+  - "`python /jobs/vacuum_lines.py <tabla> <horas> [--force]` borra del disco los ficheros que ya no
+    usa ninguna versión dentro de esas horas. Con menos de 168 horas y sin --force termina con un código
+    distinto de 0 y no borra nada. Con --force obedece."
+  - "`python /jobs/cluster_lines.py <origen> <destino>` copia la tabla en otra con liquid clustering por
+    business_date y product_id, en ese orden, y le pasa OPTIMIZE. Repetirlo deja lo mismo."
+  - "`python /jobs/skewed_join.py <tabla> <targets.csv> <carpeta>` une las líneas con el objetivo de ventas de
+    cada local (location_id, target decimal(12,2)) dos veces: tal cual y con sal (salting)."
+  - "Para ver el problema sin ayudas, en ese trabajo pon spark.sql.shuffle.partitions a 8, desactiva AQE
+    (spark.sql.adaptive.enabled) y el broadcast automático (spark.sql.autoBroadcastJoinThreshold a -1). En
+    producción es al revés: lo primero que se prueba es AQE y un broadcast."
+  - "skewed_join.py escribe totals.csv (location_id,revenue,target, con el resultado del join con sal,
+    ordenado por location_id) y stages.csv (strategy,tasks,median_records,max_records) con dos filas,
+    naive y salted. Las cifras son las de la etapa que más filas lee de cada consulta."
+  - "Con la sal, la tarea más cargada tiene que leer como mucho el 60 % de las filas que leía sin ella."
+criteria:
+  - {type: services_healthy, services: [spark]}
+  - type: command_output
+    title: compact_lines.py deja un solo fichero vivo, ordenado por producto y con las mismas filas
+    service: spark
+    command: >-
+      python /jobs/seed_small_files.py /data/delta-optimize/raw/lines.csv /data/.check/lines &&
+      python /data/.fixtures/facts.py /data/.check/lines /data/.check/seeded.csv live_files,optimized &&
+      python /jobs/compact_lines.py /data/.check/lines &&
+      python /data/.fixtures/facts.py /data/.check/lines /data/.check/compacted.csv
+      rows,live_files,dead_files_on_disk,zorder_by
+    input: {tools/table_facts.py: data/.fixtures/facts.py}
+    clean: ["data/.check/*"]
+    expect:
+      data/.check/seeded.csv: expected/visible/seeded.csv
+      data/.check/compacted.csv: expected/visible/compacted.csv
+  - type: command_output
+    title: vacuum_lines.py se niega a borrar historia reciente sin --force
+    service: spark
+    command: >-
+      if python /jobs/vacuum_lines.py /data/.check/lines 0 >/tmp/vacuum.log 2>&1; then
+      echo "con 0 horas y sin --force tenía que acabar con un código distinto de 0"; exit 1; fi;
+      python /jobs/vacuum_lines.py /data/.check/lines 168 &&
+      python /data/.fixtures/facts.py /data/.check/lines /data/.check/compacted.csv
+      rows,live_files,dead_files_on_disk,zorder_by
+    input: {tools/table_facts.py: data/.fixtures/facts.py}
+    clean: ["data/.check/*.csv"]
+    expect: {data/.check/compacted.csv: expected/visible/compacted.csv}
+  - type: command_output
+    title: con --force limpia el disco, y ya no se puede viajar a las versiones viejas
+    service: spark
+    command: >-
+      python /jobs/vacuum_lines.py /data/.check/lines 0 --force &&
+      python /data/.fixtures/facts.py /data/.check/lines /data/.check/vacuumed.csv
+      rows,live_files,dead_files_on_disk || exit 1;
+      if python -c "from pyspark.sql import SparkSession;
+      SparkSession.builder.getOrCreate().sql('select sum(quantity) from delta.\`/data/.check/lines\` version as of 5').collect()"
+      >/tmp/travel.log 2>&1; then echo "la versión 5 todavía se puede leer: el VACUUM no ha borrado sus ficheros";
+      exit 1; fi
+    input: {tools/table_facts.py: data/.fixtures/facts.py}
+    clean: ["data/.check/*.csv"]
+    expect: {data/.check/vacuumed.csv: expected/visible/vacuumed.csv}
+  - type: command_output
+    title: cluster_lines.py crea la tabla con liquid clustering, también al repetirlo
+    service: spark
+    command: >-
+      python /jobs/cluster_lines.py /data/.check/lines /data/.check/clustered &&
+      python /data/.fixtures/facts.py /data/.check/clustered /data/.check/clustered.csv
+      rows,clustered_by,optimized
+    input: {tools/table_facts.py: data/.fixtures/facts.py}
+    clean: ["data/.check/*.csv", "data/.check/clustered"]
+    twice: true
+    expect: {data/.check/clustered.csv: expected/visible/clustered.csv}
+  - type: command_output
+    title: el join con sal da los mismos totales
+    service: spark
+    command: python /jobs/skewed_join.py /data/.check/lines /data/delta-optimize/raw/targets.csv /data/.check
+    clean: ["data/.check/*.csv"]
+    expect: {data/.check/totals.csv: expected/visible/totals.csv}
+  - type: command_output
+    title: stages.csv sale de la Spark UI y la sal reparte el trabajo
+    service: spark
+    command: python /data/.fixtures/skew.py /data/.check/stages.csv 1000
+    input: {tools/skew.py: data/.fixtures/skew.py}
+    expect: {}
+  - type: command_output
+    title: con otras ventas, todo sigue cuadrando
+    service: spark
+    command: >-
+      python /jobs/seed_small_files.py /data/.fixtures/raw/lines.csv /data/.check/lines &&
+      python /jobs/compact_lines.py /data/.check/lines &&
+      python /data/.fixtures/facts.py /data/.check/lines /data/.check/compacted.csv
+      rows,live_files,dead_files_on_disk,zorder_by &&
+      python /jobs/skewed_join.py /data/.check/lines /data/.fixtures/raw/targets.csv /data/.check &&
+      python /data/.fixtures/skew.py /data/.check/stages.csv 1000
+    input:
+      tools/table_facts.py: data/.fixtures/facts.py
+      tools/skew.py: data/.fixtures/skew.py
+      variants/raw/lines.csv: data/.fixtures/raw/lines.csv
+      variants/raw/targets.csv: data/.fixtures/raw/targets.csv
+    clean: ["data/.check/*"]
+    expect:
+      data/.check/compacted.csv: expected/variant/compacted.csv
+      data/.check/totals.csv: expected/variant/totals.csv
+hints:
+  - |
+    Mira antes de tocar: `describe detail` da numFiles, y en http://localhost:4040, dentro de Stages, la
+    tabla Summary Metrics compara la mediana y el máximo de Shuffle Read. Si el máximo es muchas veces la
+    mediana, hay skew. Añadir máquinas no lo arregla, porque una clave entera cae en una sola tarea.
+  - |
+    Herramientas: `optimize ... zorder by (...)`, `vacuum ... retain N hours` y la configuración
+    `spark.databricks.delta.retentionDurationCheck.enabled`, `create or replace table ... cluster by (...) as
+    select`. Para la sal: `F.pmod(F.xxhash64(columna), F.lit(N))` en el lado grande y
+    `F.explode(F.sequence(...))` en el pequeño. Para medir, `spark.addTag` y `spark.removeTag`.
+  - |
+    Esqueleto del join con sal:
+      grande  = líneas  + columna salt con un valor de 0 a N-1
+      pequeño = objetivos repetidos N veces, uno por cada valor de salt
+      unido   = grande.join(pequeño, [clave, "salt"])
+      total   = ... agrupa por la clave, ya sin la sal ...
+    Y para cada estrategia: addTag, acción, removeTag y, de stages(tag), la etapa con más `total`. Con
+    N mayor que el número de particiones el reparto suele salir mejor.
+reading:
+  - title: OPTIMIZE y ZORDER
+    url: https://docs.delta.io/optimizations-oss/
+  - title: Liquid clustering
+    url: https://docs.delta.io/delta-clustering/
+  - title: VACUUM
+    url: https://docs.delta.io/delta-utility/
+  - title: La Spark UI
+    url: https://spark.apache.org/docs/4.3.0/web-ui.html
+  - title: AQE y skew joins
+    url: https://spark.apache.org/docs/4.3.0/sql-performance-tuning.html
+  - title: Predictive optimization (Databricks)
+    url: https://docs.databricks.com/aws/en/optimizations/predictive-optimization
+expected: |
+  compact_lines.py pasa de 24 ficheros a 1. En stages.csv, la fila naive tiene un max_records que es casi
+  toda la tabla, y la salted lo reparte entre las 8 tareas. totals.csv es igual en los dos casos.

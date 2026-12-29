@@ -1,0 +1,26 @@
+{"ticket_id": "T000001", "location_id": "L01", "business_date": "2026-12-01", "status": "paid", "total": "46.20", "updated_at": "2026-12-01T13:52:22Z"}
+{"ticket_id": "T000002", "location_id": "L01", "business_date": "2026-12-01", "status": "paid", "total": "34.80", "updated_at": "2026-12-01T12:47:10Z"}
+{"ticket_id": "T000003", "location_id": "L01", "business_date": "2026-12-01", "status": "paid", "total": "25.50", "updated_at": "2026-12-01T13:25:09Z"}
+{"ticket_id": "T000004", "location_id": "L01", "business_dat
+{"ticket_id": "T000005", "location_id": "L01", "business_date": "2026-12-01", "status": "paid", "total": "35.70", "updated_at": "2026-12-01T14:32:28Z"}
+{"ticket_id": "T000006", "location_id": "L01", "business_date": "2026-12-01", "status": "paid", "total": "46.20", "updated_at": "2026-12-01T21:34:44Z"}
+{"ticket_id": "T000007", "location_id": "L01", "business_date": "2026-12-01", "status": "paid", "total": "free", "updated_at": "2026-12-01T20:24:21Z"}
+{"ticket_id": "T000008", "location_id": "L01", "business_date": "2026-12-01", "status": "paid", "total": "27.50", "updated_at": "2026-12-01T23:06:31Z"}
+{"ticket_id": "T000009", "location_id": "L01", "business_date": "2026-12-01", "status": "void", "total": "110.20", "updated_at": "2026-12-01T21:17:27Z"}
+{"ticket_id": "T000010", "location_id": "L01", "business_date": "2026-12-01", "status": "paid", "total": "78.20", "updated_at": "2026-12-01T22:50:27Z"}
+{"ticket_id": "T000011", "location_id": "L01", "business_date": "2026-12-01", "status": "void", "total": "15.80", "updated_at": "2026-12-01T20:38:13Z"}
+{"ticket_id": "T000012", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "73.40", "updated_at": "2026-12-01T13:57:13Z"}
+{"ticket_id": "T000013", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "1.50", "updated_at": "2026-12-01T13:55:02Z"}
+{"ticket_id": "T000014", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "64.90", "updated_at": "2026-12-01T14:37:49Z"}
+{"ticket_id": "T000015", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "30.60", "updated_at": "2026-12-01T13:57:09Z"}
+{"ticket_id": "T000016", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "73.70", "updated_at": "2026-12-01T14:41:40Z"}
+{"ticket_id": "T000017", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "61.60", "updated_at": "2026-12-01T12:49:27Z"}
+{"ticket_id": "T000018", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "77.00", "updated_at": "2026-12-01T15:08:32Z"}
+{"ticket_id": "T000019", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "35.00", "updated_at": "2026-12-01T20:59:10Z"}
+{"ticket_id": "T000020", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "19.50", "updated_at": "2026-12-01T23:20:21Z"}
+{"ticket_id": "T000021", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "22.30", "updated_at": "2026-12-01T20:08:35Z"}
+{"ticket_id": "T000022", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "63.80", "updated_at": "2026-12-01T22:16:13Z"}
+{"ticket_id": "T000023", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "22.40", "updated_at": "2026-12-01T19:44:30Z"}
+{"ticket_id": "T000024", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "17.70", "updated_at": "2026-12-01T22:07:27Z"}
+{"ticket_id": "T000025", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "27.30", "updated_at": "2026-12-01T20:07:35Z"}
+{"ticket_id": "T000026", "location_id": "L02", "business_date": "2026-12-01", "status": "paid", "total": "41.10", "updated_at": "2026-12-01T20:02:54Z"}

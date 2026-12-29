@@ -1,0 +1,4 @@
+business_date,location_id,location_name,tickets,revenue,avg_ticket
+2027-01-10,L01,Harbour Grill,9,500.20,55.58
+2027-01-10,L02,Old Town Tapas,6,173.80,28.97
+2027-01-10,L03,Lagoon Kitchen,11,525.80,47.80

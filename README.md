@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/images/banner.png" alt="dagslab: DAG orchestration lab" width="640"></p>
 
 <p align="center">
-  Learn Apache Airflow 3.4 by building complete pipelines, checked in <b>your own</b> Docker stack.
+  Learn Apache Airflow 3.4, dbt and Spark by building complete pipelines, checked in <b>your own</b> Docker stack.
 </p>
 
 You write everything a real Airflow project needs:
@@ -96,36 +96,64 @@ Missions come in four kinds:
 
 Each new tool is introduced with a lesson, then a small kata, then a project.
 
-Available now, 9 `core` missions, each validated with its reference solution against a real
-Airflow 3.4.1 stack:
+Available now: 30 missions in 3 packs, each validated with its reference solution against real
+containers (Airflow 3.4.1, dbt 1.12, Spark 4.3, Delta Lake 4.5).
 
-| Mission              | You practise                                                                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `stack-from-scratch` | a LocalExecutor stack written by hand: services, YAML anchors, healthchecks, startup order, secrets in `.env`, an image built with the 3.4.1 constraints file |
-| `first-taskflow`     | a 3-task TaskFlow ETL, data passed through XCom, checked against hidden data                                                                                  |
-| `daily-partitions`   | data intervals (`CronDataIntervalTimetable`), idempotent partitioned writes, a backfill                                                                       |
-| `taskflow-patterns`  | dynamic task mapping, `multiple_outputs`, `@task.branch`, `@task.short_circuit`, trigger rules                                                                |
-| `postgres-warehouse` | a Postgres warehouse service, a connection from `.env`, `SQLExecuteQueryOperator` with `.sql` files, `PostgresHook`, atomic and idempotent loads              |
-| `assets-pipeline`    | producer and consumer DAGs linked by an `Asset`, DuckDB and Parquet                                                                                           |
-| `shop-api`           | your own hook and operator against a mock API with auth, pagination and random 503s                                                                           |
-| `deferrable-sensor`  | your own trigger and deferrable sensor, checked to really defer                                                                                               |
-| `dag-testing`        | a pytest suite for DAGs and components; dagslab breaks your code and your tests must notice                                                                   |
+**`core`**: Airflow
 
-Planned (see [docs/DESIGN.md](docs/DESIGN.md)):
+| Mission                  | You practise                                                                                                         |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `stack-from-scratch`     | a LocalExecutor stack written by hand: services, healthchecks, startup order, secrets in `.env`, a constrained image |
+| `first-taskflow`         | a 3-task TaskFlow ETL, data passed through XCom, checked against hidden data                                         |
+| `daily-partitions`       | data intervals, idempotent partitioned writes, a backfill                                                            |
+| `taskflow-patterns`      | dynamic task mapping, `multiple_outputs`, `@task.branch`, `@task.short_circuit`, trigger rules                       |
+| `postgres-warehouse`     | a Postgres warehouse service, a connection from `.env`, SQL files and hooks, atomic and idempotent loads             |
+| `assets-pipeline`        | producer and consumer DAGs linked by an `Asset`, DuckDB and Parquet                                                  |
+| `shop-api`               | your own hook and operator against a mock API with auth, pagination and random 503s                                  |
+| `deferrable-sensor`      | your own trigger and deferrable sensor, checked to really defer                                                      |
+| `dag-testing`            | a pytest suite for DAGs and components; dagslab breaks your code and your tests must notice                          |
+| `broken-connection`      | incident: three days without payments in the dashboard                                                               |
+| `stuck-sensor`           | incident: the sensor that never notices the file                                                                     |
+| `backfill-duplicates`    | incident: the backfill that multiplied sales                                                                         |
+| `upstream-schema-change` | incident: everything green, sales at zero                                                                            |
 
-- **`core`** (rest): more connectors, timetables, listeners, clean DAGs, incidents, the
-  closing capstones.
-- **`data-transform`**: DuckDB, dbt, data quality.
-- **`data-lake`**: dlt, Iceberg, Spark.
-- **`data-products`**: ML, catalog, BI.
-- **`platform`**: production, observability with Prometheus and Grafana, security, AWS
-  (emulated), Kubernetes.
-- **`streaming`**: Kafka and ClickHouse.
-- **`open-apis`**: complete DAGs against public APIs.
-- **`personal`**: your own projects, by milestones, in a pack of your own (it can live in
-  a private repo: `dagslab pack install <git url>`). Free missions there are checked by
-  contract: SQL assertions on Postgres, ClickHouse or DuckDB, your own tests,
-  `dbt build`, recent successful runs.
+**`data-transform`**: SQL, dbt and data quality
+
+| Mission                     | You practise                                                              |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `duckdb-kata`               | DuckDB alone, from CSV to Parquet                                         |
+| `sql-window-dedup`          | window functions, CTEs, deduplication, day-over-day comparisons           |
+| `sql-scd2`                  | price history as SCD type 2, by hand                                      |
+| `kimball-star`              | a star schema: grain, surrogate keys, orphans                             |
+| `dbt-kata`                  | dbt alone: source, models, tests                                          |
+| `dbt-incremental-snapshots` | incremental models with late data, snapshots                              |
+| `dbt-from-airflow`          | one Airflow task per dbt model, with Cosmos                               |
+| `data-contracts`            | write, audit, then publish; bad data never reaches the mart               |
+| `billing-warehouse`         | free project: a whole billing warehouse, from daily files to the report   |
+
+**`data-lake`**: Spark and Delta Lake, aimed at the Databricks Data Engineer Associate exam
+
+| Mission                   | You practise                                                                |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `spark-kata`              | PySpark alone: schemas, cleaning, joins, nested data, aggregates            |
+| `delta-kata`              | the Delta log, history and time travel                                      |
+| `delta-merge-time-travel` | `MERGE`, a bad batch and `RESTORE`                                          |
+| `delta-schema-evolution`  | evolve, reject or quarantine when the source changes                        |
+| `incremental-ingest`      | each file exactly once, with Structured Streaming and checkpoints           |
+| `delta-optimize`          | small files, `OPTIMIZE`, Z-ordering, liquid clustering, skew                |
+| `medallion`               | bronze, silver and gold, with quality rules and quarantine                  |
+| `lakehouse-from-airflow`  | free project: Airflow runs the lakehouse every day through Spark Connect    |
+
+A good order: `core` up to `postgres-warehouse`, then `data-transform`, then `data-lake`, then the
+rest of `core`, with an incident now and then. [docs/DESIGN.md](docs/DESIGN.md) has the detailed
+order, what each exam section maps to, and what can only be practised on Databricks itself.
+
+Planned: the rest of `core`, `data-products` (ML, catalog, BI), `platform` (production,
+observability, security, AWS, Kubernetes), `streaming` (Kafka, ClickHouse) and `open-apis`.
+
+Your own projects can live in a pack of your own, even in a private repo:
+`dagslab pack install <git url>`. Free missions there are checked by contract: SQL assertions, your
+own tests, `dbt build`, recent successful runs.
 
 ## Develop
 

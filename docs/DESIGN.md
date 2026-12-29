@@ -1,4 +1,4 @@
-# dagslab: diseño (borrador v2)
+# dagslab: diseño (v3)
 
 Practicar Airflow 3.4 como se usa de verdad: proyectos completos desde una carpeta vacía,
 con tu propio stack en Docker (y luego en Kubernetes), tus DAGs en TaskFlow, tus propios
@@ -7,6 +7,10 @@ componentes y tus tests.
 Versión: **Airflow 3.4.1**, imagen `apache/airflow:3.4.1`, dependencias con el constraints
 file de esa versión. Todo el contenido usa solo la API de Airflow 3.4: nada de comparar con
 versiones anteriores.
+
+**Objetivo de 2027:** la certificación Databricks Data Engineer Associate y, después, la AWS Data
+Engineer Associate, mientras el trabajo migra de Fabric a Spark, dbt y Airflow. El orden de los
+packs sale de ahí.
 
 ## 1. Principios
 
@@ -49,6 +53,9 @@ con cosas acotadas.
    - dbt: un modelo, un test y una fuente sobre DuckDB;
    - Grafana: un panel provisionado por fichero;
    - Kafka: un productor y un consumidor.
+
+   Una kata es una misión guiada corta, con el sufijo `-kata`, así que `dagslab check` la
+   comprueba igual que las demás.
 3. **Proyecto:** la herramienta ya forma parte de un pipeline completo, con el grado de
    guía que toque. En el siguiente proyecto que la use ya no hay lección.
 
@@ -64,12 +71,12 @@ y su kata la primera vez que aparece.
 |---|---|
 | Orquestación | Airflow 3.4 (TaskFlow, componentes propios, deferrables, assets) |
 | Lenguajes y procesamiento | Python, SQL, pandas, polars, DuckDB, PySpark (Spark desde Airflow) |
-| Almacenamiento | Postgres, Parquet, MinIO (S3), Iceberg, ClickHouse |
+| Almacenamiento | Postgres, Parquet, Delta Lake, MinIO (S3), ClickHouse (Iceberg, en el pack personal) |
 | Conectores | conexiones de Airflow, providers postgres, common.sql, http, sftp, amazon; hooks propios |
 | Modelado | SQL analítico, modelado dimensional (hechos y dimensiones), SCD tipo 2 con dbt snapshots |
 | Ingesta | dlt, conectores propios (hooks), Kafka |
 | Transformación | dbt (modelos, tests, snapshots, incrementales, docs) |
-| Calidad | dbt tests, Great Expectations o Soda, contratos de datos |
+| Calidad | dbt tests, contratos de datos, cuarentena (Great Expectations, más adelante) |
 | ML | scikit-learn, ML de series temporales, tareas aisladas con su propia imagen |
 | Contenedores e infra | Docker, Compose, Kubernetes (kind, Helm, k3s), Terraform |
 | Nube | AWS emulado: S3, Glue, Athena, SQS, SNS, Lambda, Secrets Manager |
@@ -85,10 +92,12 @@ y su kata la primera vez que aparece.
 | TaskFlow | pandas, DuckDB, Parquet, pytest |
 | orquestación | MinIO, assets |
 | componentes propios | empaquetado Python, async, scikit-learn |
-| `open-apis` | dlt, dbt, Great Expectations, GitHub Actions, pre-commit |
+| `data-transform` | SQL analítico con DuckDB, dbt, Cosmos, contratos de datos |
+| `data-lake` | Spark, Delta Lake, Structured Streaming, Spark Connect |
+| `open-apis` | dlt, Great Expectations, GitHub Actions, pre-commit |
 | producción | Prometheus, Grafana, Celery, polars |
 | AWS | Terraform, servicios AWS emulados |
-| Kubernetes | kind, Helm, PySpark en pods |
+| Kubernetes | kind, Helm |
 | personal | Iceberg, ClickHouse, Kafka, OpenMetadata, Metabase |
 
 **AWS emulado**, sin gastar dinero. El emulador (moto en modo servidor o LocalStack) se
@@ -118,7 +127,22 @@ Cada pack se divide en **tracks**, y todos los tracks siguen el mismo patrón:
 > track) → 0-1 **incidente**
 
 Leyenda: **G** guiado, **S** semi-guiado, **L** libre, **I** incidente (arreglar algo
-roto). Las katas no cuentan como misión: son los ejercicios cortos de cada lección.
+roto).
+
+Las tablas de `core`, `data-products`, `streaming` y `platform` son el **plan completo**. Lo que ya
+existe es esto (30 misiones, todas validadas contra contenedores reales):
+
+| Pack | Track | Misiones |
+|---|---|---|
+| `core` | `ramp` | `stack-from-scratch`, `first-taskflow`, `daily-partitions` |
+| `core` | `taskflow` | `taskflow-patterns` |
+| `core` | `connectors` | `postgres-warehouse` |
+| `core` | `orchestration` | `assets-pipeline` |
+| `core` | `components` | `shop-api`, `deferrable-sensor` |
+| `core` | `testing` | `dag-testing` |
+| `core` | `incidents` | `broken-connection`, `stuck-sensor`, `backfill-duplicates`, `upstream-schema-change` |
+| `data-transform` | todos | ver abajo |
+| `data-lake` | todos | ver abajo |
 
 ### Pack `core`: Airflow
 
@@ -157,21 +181,45 @@ Son 3 packs pequeños en lugar de uno grande con sub-packs. La app mantiene solo
 niveles (pack → track → misión), y cada pack se puede instalar, versionar y terminar por
 separado. En la barra lateral, los packs que empiezan por `data-` se agrupan juntos.
 
-**`data-transform`**: SQL, dbt y calidad
+**`data-transform`**: SQL, dbt y calidad (hecho)
 
-| Track | Lecciones (katas) | G | S | L | I |
-|---|---|---|---|---|---|
-| `duckdb-sql` | DuckDB, SQL analítico, Parquet | `duckdb-basics` | `window-functions`, `parquet-partitions` | `sql-free` | — |
-| `dbt` | dbt: modelos, fuentes, tests, materializaciones | `dbt-first` | `dbt-incremental`, `dbt-snapshots-scd2`, `dbt-from-airflow`, `dimensional-model` | `dbt-free` | `dbt-broken-model` |
-| `quality` | Great Expectations, contratos de datos | `ge-first` | `ge-in-dag`, `data-contracts` | `quality-free` | `bad-data-day` |
+| Track | Lección | Kata | Misiones |
+|---|---|---|---|
+| `duckdb-sql` | `duckdb` | `duckdb-kata` | `sql-window-dedup` (ventanas, CTEs, deduplicado), `sql-scd2` (historia de precios), `kimball-star` (hechos, dimensiones, huérfanos) |
+| `dbt` | `dbt` | `dbt-kata` | `dbt-incremental-snapshots` (llegadas tarde, SCD2), `dbt-from-airflow` (Cosmos sobre Postgres) |
+| `quality` | `data-quality` | — | `data-contracts` (escribir, auditar y luego publicar) |
+| `closing` | — | — | `billing-warehouse` (libre) |
 
-**`data-lake`**: ingesta, lakehouse y Spark
+dbt va en un entorno virtual aparte dentro de la imagen, porque sus dependencias chocan con las de
+Airflow. Cosmos lo lanza sobre Postgres: con un único fichero DuckDB, las tareas en paralelo se
+bloquearían entre sí.
 
-| Track | Lecciones (katas) | G | S | L | I |
-|---|---|---|---|---|---|
-| `ingestion` | dlt | `dlt-first` | `dlt-incremental`, `dlt-from-airflow` | `ingestion-free` | — |
-| `lakehouse` | MinIO, Iceberg, time travel | `iceberg-first` | `iceberg-schema-evolution`, `lake-to-duckdb` | `lakehouse-free` | — |
-| `spark` | PySpark | `spark-first` | `spark-from-airflow`, `spark-on-parquet` | `spark-free` | — |
+**`data-lake`**: Spark y Delta Lake, orientado al examen de Databricks (hecho)
+
+| Track | Lección | Kata | Misiones |
+|---|---|---|---|
+| `spark` | `spark` | `spark-kata` | — |
+| `delta` | `delta` | `delta-kata` | `delta-merge-time-travel`, `delta-schema-evolution`, `delta-optimize` (ficheros pequeños, clustering, skew) |
+| `ingestion` | `databricks-map` | — | `incremental-ingest` (streaming con checkpoint) |
+| `lakehouse` | `databricks-map` | — | `medallion`, `lakehouse-from-airflow` (libre) |
+
+Spark es un servicio propio con Spark Connect, y Airflow habla con él con `pyspark-client`. Se usa
+Delta y no Iceberg porque es lo que pregunta el examen. Iceberg se practica en el pack personal.
+
+Peso de cada sección del examen (guía de agosto de 2026) y dónde se entrena:
+
+| Sección | Peso | Dónde |
+|---|---|---|
+| Plataforma | 6 % | `databricks-map` y Databricks Free Edition |
+| Ingesta y carga | 21 % | `incremental-ingest`, `delta-schema-evolution` |
+| Transformación y modelado | 22 % | `spark-kata`, `delta-merge-time-travel`, `medallion`, `data-transform` |
+| Lakeflow Jobs | 16 % | los conceptos, con Airflow. La interfaz, en Free Edition |
+| CI/CD | 10 % | Free Edition (bundles, Git folders, CLI) |
+| Diagnóstico y optimización | 10 % | `delta-optimize` y los incidentes. Las vistas de Lakeflow, en Free Edition |
+| Gobierno y seguridad | 15 % | Free Edition (Unity Catalog) |
+
+Auto Loader, COPY INTO, Lakeflow y Unity Catalog no existen fuera de Databricks. La lección
+`databricks-map` explica a qué equivale cada cosa y qué hay que practicar allí.
 
 **`data-products`**: ML, catálogo y BI
 
@@ -217,8 +265,8 @@ de 3 proyectos:
 | Pack | Capstone semi-guiado | Capstone libre |
 |---|---|---|
 | `core` | `city-mobility`: dos fuentes, componentes propios, incremental e idempotente | `ratings-platform`: API de ratings, provider propio, tests y CI |
-| `data-transform` | `sales-warehouse`: modelo dimensional con dbt, snapshots y calidad | `fuel-warehouse`: histórico de carburantes con marts y contratos |
-| `data-lake` | `events-lakehouse`: dlt a Iceberg en MinIO, Spark, consultas con DuckDB | `logs-lakehouse`: logs de acceso a un lakehouse particionado |
+| `data-transform` | — | `billing-warehouse`: facturación de restauración, de la entrega al informe (hecho) |
+| `data-lake` | `medallion`: bronze, silver y gold (hecho) | `lakehouse-from-airflow`: el lakehouse, cada día (hecho) |
 | `data-products` | `churn-model`: entrenamiento, predicciones por lotes, Metabase, linaje | `recommender`: recomendador sencillo servido por lotes |
 | `platform` | `prod-stack`: Celery, observabilidad, seguridad, en kind | `aws-pipeline`: el pipeline de un capstone anterior sobre AWS emulado con Terraform |
 | `streaming` | `clicks-realtime`: Kafka a ClickHouse con dashboard en vivo | `sensors-live`: sensores IoT simulados con ventanas y alertas |
@@ -231,25 +279,31 @@ Descritos en la sección 5:
 
 ### Cantidades
 
-| Pack | G | S | L | I |
-|---|---|---|---|---|
-| core | 9 | 25 | 6 + cierre | 5 |
-| data-transform | 3 | 9 | 3 + cierre | 2 |
-| data-lake | 3 | 6 | 3 + cierre | — |
-| data-products | 2 | 3 | 2 + cierre | — |
-| platform | 5 | 14 | 5 + cierre | 5 |
-| streaming | 2 | 4 | 2 + cierre | 1 |
-| open-apis | — | 5 | 1 | — |
-
-En total: 24 guiadas, 66 semi-guiadas, 22 libres y 13 incidentes, más 18 proyectos de cierre (3 por pack), sin
-contar katas ni el pack personal.
+| Pack | G | S | L | I | Estado |
+|---|---|---|---|---|---|
+| core | 3 de 9 | 6 de 25 | 0 de 6 + cierre | 4 | en curso |
+| data-transform | 2 | 6 | 1 | — | hecho |
+| data-lake | 2 | 5 | 1 | — | hecho |
+| data-products | 2 | 3 | 2 + cierre | — | planificado |
+| platform | 5 | 14 | 5 + cierre | 5 | planificado |
+| streaming | 2 | 4 | 2 + cierre | 1 | planificado |
+| open-apis | — | 5 | 1 | — | planificado |
 
 **Orden recomendado:**
-1. `core` hasta `components` incluido.
-2. `data-transform` en paralelo con `open-apis`.
-3. El primer proyecto de tu pack personal.
-4. El resto de `core`, de los `data-*`, `platform` y por último `streaming`, a medida que los proyectos personales lo
-   pidan.
+1. `core` hasta `postgres-warehouse`, y después el incidente `broken-connection`.
+2. `data-transform` hasta `kimball-star`, y después el incidente `backfill-duplicates`.
+3. El resto de `data-transform`, con `upstream-schema-change` justo antes de `data-contracts`.
+4. `data-lake` entero, con Databricks Free Edition en paralelo para lo que no se puede hacer en local.
+5. El resto de `core`: `assets-pipeline`, `shop-api`, `deferrable-sensor`, `stuck-sensor` y `dag-testing`.
+6. El primer proyecto del pack personal. Después, el bloque AWS de `platform`, para la segunda certificación.
+
+### Dataset común
+
+Las misiones nuevas comparten una facturación de restauración inventada: locales, productos, turnos,
+tickets, líneas y pagos (`src/dagslab/datasets/billing.py`). Con la misma semilla salen siempre los
+mismos bytes. Tiene variantes con los problemas de siempre: duplicados, entregas tarde, cambios de
+precio y cambios de esquema. Los resultados esperados se calculan aparte de la solución, para que
+una solución incorrecta no se valide a sí misma.
 
 ## 4. Cómo prueba (capas de checks)
 
@@ -280,9 +334,13 @@ contenedor un script de inspección y lanza comandos.
    - *backfill:* un rango de fechas, cada una con su partición;
    - *variantes ocultas:* otros datos; una API que falla N veces; un fichero que llega
      tarde.
-6. **Tus tests:** se ejecutan con pytest y además contra versiones rotas de la solución
+6. **dbt, Spark y Delta:**
+   - resultado del último `dbt build`, tests y contratos de cada modelo (`dbt_results`, `dbt_model`);
+   - consultas de Spark SQL e historial de las tablas Delta (`spark_assert`, `delta_history`);
+   - comandos sueltos en las katas, también dos veces y con otros datos (`command_output`).
+7. **Tus tests:** se ejecutan con pytest y además contra versiones rotas de la solución
    (mutantes), para comprobar que detectan el fallo.
-7. **Operación:**
+8. **Operación:**
    - servicios healthy y executor correcto;
    - logs en MinIO;
    - métricas en Prometheus (consulta PromQL) y dashboard provisionado en Grafana;
@@ -395,11 +453,13 @@ rangos) además de con tus propios tests.
 
 - **Primero la CLI.** `dagslab list`, `show`, `check`, `hint`, `up` y `down` (levantar y
   parar el stack de la misión), `doctor` (Docker, RAM, kind, kubectl, helm).
-- **Después la TUI**, con el mismo diseño que scriptlab.
+- **Después, quizá, una TUI** con el diseño de scriptlab. Está propuesta, sin decidir.
 - Cada misión tiene: objetivo, reglas, tres niveles de pistas, lecturas (docs oficiales de
   3.4 y la sección del libro como guía), resultado esperado, último run (estados de tareas
   y logs) y solución de referencia.
-- `dagslab validate` pasa todas las soluciones de referencia por sus checks.
+- `dagslab validate` pasa todas las soluciones de referencia por sus checks, en stacks temporales con
+  nombre propio. Los incidentes se prueban dos veces: el proyecto roto tiene que fallar y la solución
+  tiene que pasar.
 
 ## 7. Preguntas abiertas
 
@@ -407,3 +467,12 @@ Decidido el 2026-12-21:
 - stack de data engineer completo (sección 1c);
 - AWS emulado;
 - se empieza por la rampa, guiada, y luego cada vez más libre (sección 1b).
+
+Decidido el 2026-12-28:
+- `data-lake` usa Delta Lake, por el examen de Databricks. Unity Catalog open source queda fuera;
+- dbt se orquesta con Cosmos, y Spark con Spark Connect;
+- los incidentes forman su propio track en `core`.
+
+Pendiente:
+- Great Expectations y dlt: ningún pack los enseña todavía, y varios proyectos personales los usan;
+- hacer o no la TUI.

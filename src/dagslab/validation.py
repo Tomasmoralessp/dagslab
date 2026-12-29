@@ -1,20 +1,23 @@
 """`dagslab validate`: run reference solutions through their checks in throwaway stacks.
 
-Every stack publishes port 8080, so only one is up at a time, and a lock makes concurrent
-validations (other worktrees, other terminals) wait for their turn. Compose projects get
-their own name: `down -v` here must never reach the learner's own `lab` stack.
+One stack is up at a time per process, and concurrent validations (other worktrees, other
+terminals) take turns only for what they would fight over: the published ports and the
+compose project name. So a kata without Airflow can run next to an Airflow stack. Compose
+projects get their own name: `down -v` here must never reach the learner's own `lab` stack.
 """
 
 from __future__ import annotations
 
 import fcntl
 import os
+import re
 import shutil
 import socket
 import sys
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from itertools import groupby
 from pathlib import Path
 
 from rich.console import Console
@@ -29,16 +32,50 @@ PROJECT_PREFIX = "dagslab-validate-"
 PrintReport = Callable[[LoadedMission, Report], None]
 
 
+AIRFLOW_PORT = "8080"
+_PUBLISHED = re.compile(r"""^\s*-\s*["']?(?:[\d.]+:)?(\d+):\d+(?:/\w+)?["']?\s*(?:#.*)?$"""
+                        r"""|^\s*published:\s*["']?(\d+)""", re.M)
+
+
 @contextmanager
-def _turn(console: Console) -> Iterator[None]:
-    path = Path(tempfile.gettempdir()) / f"dagslab-validate-{os.getuid()}.lock"
-    with path.open("w") as f:
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            console.print("[dim]otra validación en curso: espero mi turno...[/]")
-            fcntl.flock(f, fcntl.LOCK_EX)
+def _turn(console: Console, resources: Iterable[str] = (AIRFLOW_PORT,)) -> Iterator[None]:
+    """Hold one lock per resource. Always taken in the same order, so two validations that
+    share several resources cannot block each other for ever."""
+    held = []
+    try:
+        for name in sorted(resources):
+            suffix = "" if name == AIRFLOW_PORT else f"-{name}"
+            path = Path(tempfile.gettempdir()) / f"dagslab-validate-{os.getuid()}{suffix}.lock"
+            f = path.open("w")
+            held.append(f)
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                console.print("[dim]otra validación en curso: espero mi turno...[/]")
+                fcntl.flock(f, fcntl.LOCK_EX)
         yield
+    finally:
+        for f in held:
+            f.close()
+
+
+def published_ports(packs: list[Pack], missions: list[LoadedMission]) -> set[str]:
+    """Host ports of every compose file these missions may start, before preparing them."""
+    ports: set[str] = set()
+    for lm in missions:
+        sources = [lm, *(find(packs, f"{lm.pack.name}/{dep}") for dep in lm.mission.builds_on)]
+        if lm.mission.workspace == "lab":
+            sources.append(find(packs, "core/stack-from-scratch"))
+            ports.add(AIRFLOW_PORT)
+        for src in sources:
+            if src is None:
+                continue
+            for folder in (src.fixtures / "start", src.solution):
+                for name in ("docker-compose.yaml", "compose.yaml"):
+                    if (folder / name).is_file():
+                        found = _PUBLISHED.findall((folder / name).read_text())
+                        ports |= {a or b for a, b in found}
+    return ports
 
 
 def _port_free(port: int) -> bool:
@@ -162,29 +199,34 @@ def _validate_one(packs: list[Pack], lm: LoadedMission, workdir: Path, console: 
 def validate_missions(packs: list[Pack], targets: list[LoadedMission], console: Console,
                       print_report: PrintReport, keep: bool = False) -> bool:
     failures: list[str] = []
-    with _turn(console):
-        if not _port_free(8080):
-            console.print("[red]El puerto 8080 está ocupado.[/] Para tu stack antes de validar.")
-            return False
-        base = Path(tempfile.mkdtemp(prefix="dagslab-validate-"))
-        current: Path | None = None
-        try:
-            for lm in targets:
-                workdir = base / workdir_name(lm)
-                if current is not None and current != workdir:
-                    _down(current)
-                current = workdir
-                console.print(Rule(lm.global_id))
-                if not _validate_one(packs, lm, workdir, console, print_report):
-                    failures.append(lm.global_id)
-        finally:
-            if keep:
-                console.print(f"[dim]stack temporal en {base}[/]")
-            else:
-                if current is not None:
-                    with console.status("docker compose down -v ..."):
-                        _down(current)
-                shutil.rmtree(base, ignore_errors=True)
+    base = Path(tempfile.mkdtemp(prefix="dagslab-validate-"))
+    try:
+        for name, group in groupby(targets, key=workdir_name):
+            missions = list(group)
+            ports = published_ports(packs, missions)
+            workdir = base / name
+            with _turn(console, {*ports, PROJECT_PREFIX + name}):
+                busy = [p for p in sorted(ports) if not _port_free(int(p))]
+                if busy:
+                    console.print(f"[red]Puerto ocupado: {', '.join(busy)}.[/] "
+                                  f"Para lo que lo usa antes de validar {name}.")
+                    failures += [lm.global_id for lm in missions]
+                    continue
+                last = missions[-1] is targets[-1]
+                try:
+                    for lm in missions:
+                        console.print(Rule(lm.global_id))
+                        if not _validate_one(packs, lm, workdir, console, print_report):
+                            failures.append(lm.global_id)
+                finally:
+                    if not (keep and last) and workdir.is_dir():
+                        with console.status("docker compose down -v ..."):
+                            _down(workdir)
+    finally:
+        if keep:
+            console.print(f"[dim]stack temporal en {base}[/]")
+        else:
+            shutil.rmtree(base, ignore_errors=True)
     console.print()
     if failures:
         console.print(f"[red]{len(failures)} misión(es) con fallos:[/] {', '.join(failures)}")

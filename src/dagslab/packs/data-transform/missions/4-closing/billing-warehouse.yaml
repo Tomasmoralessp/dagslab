@@ -29,7 +29,7 @@ goal: |
   Tú decides la arquitectura. dagslab solo comprueba el contrato de salida.
 rules:
 - 'Un repo completo en la carpeta del proyecto: stack, DAG, proyecto de dbt, tests y DESIGN.md. Puedes partir del stack de tu lab. Contraseñas,
-  solo en .env.'
+  solo en .env, con WAREHOUSE_PASSWORD y AIRFLOW_CONN_WAREHOUSE entre ellas.'
 - 'Interfaz fija: DAG `billing_warehouse`, diario por intervalos (el día de entrega es data_interval_start), start_date 2026-12-01, catchup=False.
   Servicio `warehouse` (Postgres, usuario y base `warehouse`) y conexión `warehouse`. dbt en /opt/airflow/dbt_venv/bin/dbt y su proyecto en dbt/, montado
   en /opt/airflow/dbt.'

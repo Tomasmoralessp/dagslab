@@ -15,7 +15,8 @@ import shutil
 import threading
 import time
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC
 from pathlib import Path
@@ -418,6 +419,27 @@ def dag_structure(ctx: Ctx, dag_id: str, tasks: list[str] | None = None,
 _FINISHED = re.compile(r"DagRun Finished: .*?\bstate=(\w+)")
 
 
+@contextmanager
+def _paused(ctx: Ctx, dag_id: str | None) -> Iterator[None]:
+    """Keep the scheduler away from `dag_id` while `airflow dags test` runs it.
+
+    `dags test` creates a real DAG run. If the DAG is active, the scheduler may pick up the
+    same task instance, and one of the two fails with "TI was not in a state where it could
+    be marked as running". The DAG is left as it was: active DAGs are activated again."""
+    was_active = False
+    if dag_id:
+        try:
+            old = ctx.compose.airflow_json("dags", "pause", dag_id)
+            was_active = any(str(d.get("is_paused")).lower() == "false" for d in old)
+        except (DockerError, AttributeError):
+            pass  # no such DAG, or no stack: the run itself will say so
+    try:
+        yield
+    finally:
+        if was_active and dag_id:
+            ctx.compose.airflow("dags", "unpause", dag_id, timeout=120)
+
+
 def dag_test(ctx: Ctx, dag_id: str, date: str) -> tuple[str, str]:
     """Run `airflow dags test` inside the stack; returns (state, tail of output)."""
     p = ctx.compose.airflow("dags", "test", dag_id, date, timeout=600)
@@ -432,7 +454,8 @@ def dag_test(ctx: Ctx, dag_id: str, date: str) -> tuple[str, str]:
 
 @check("dag_test", lambda dag_id, date, **_: f"`airflow dags test {dag_id} {date}` acaba en success")
 def dag_test_check(ctx: Ctx, dag_id: str, date: str) -> Result:
-    state, tail = dag_test(ctx, dag_id, date)
+    with _paused(ctx, dag_id):
+        state, tail = dag_test(ctx, dag_id, date)
     return state == "success", f"el run acabó en {state}:\n{tail}"
 
 
@@ -566,11 +589,13 @@ def duckdb_assert(ctx: Ctx, query: str, database: str = ":memory:", expect: str 
 @check("command_ok", lambda command, **_:
        f"`{command if isinstance(command, str) else ' '.join(command)}` acaba bien")
 def command_ok(ctx: Ctx, command: str | list[str], service: str | None = None,
-               timeout: int = 900) -> Result:
-    """Run a command in the project folder (host, through bash) or inside a service."""
+               timeout: int = 900, pause: str | None = None) -> Result:
+    """Run a command in the project folder (host, through bash) or inside a service.
+    `pause`: a DAG that the command runs with `airflow dags test` (see `_paused`)."""
     if service:
         args = ["bash", "-c", command] if isinstance(command, str) else command
-        p = ctx.compose.exec(*args, service=service, timeout=timeout)
+        with _paused(ctx, pause):
+            p = ctx.compose.exec(*args, service=service, timeout=timeout)
     else:
         from ..runner import run
         cmd = ["bash", "-c", command] if isinstance(command, str) else command
@@ -682,27 +707,28 @@ def dag_output(ctx: Ctx, dag_id: str, dates: list[str], expect: dict[str, str] |
         for pattern in clean or []:
             for p in ctx.workdir.glob(pattern):
                 shutil.rmtree(p) if p.is_dir() else p.unlink()
-        for run in range(2 if twice else 1):
-            for date in dates:
-                if arrive_later:
-                    for dst in arrive_later.values():
-                        (ctx.workdir / dst).unlink(missing_ok=True)
-                    timer = _arrive_later(ctx, arrive_later, arrive_after)
-                state, tail = dag_test(ctx, dag_id, date)
-                if timer:
-                    timer.cancel()
-                if state != "success":
-                    return False, f"el run de {date} acabó en {state}:\n{tail}"
-                if log_contains and log_contains not in ctx.cache.get("last_dag_test_log", ""):
-                    return False, log_explain or f"el log del run no contiene {log_contains!r}"
-            for path in absent or []:
-                if list(ctx.workdir.glob(path)):
-                    return False, f"{path} no debería existir"
-            for got, want in expect.items():
-                problem = _compare(ctx.workdir / got, ctx.fixtures / want, got)
-                if problem:
-                    prefix = "tras repetir los mismos runs (¿no es idempotente?), " if run else ""
-                    return False, prefix + problem
+        with _paused(ctx, dag_id):
+            for run in range(2 if twice else 1):
+                for date in dates:
+                    if arrive_later:
+                        for dst in arrive_later.values():
+                            (ctx.workdir / dst).unlink(missing_ok=True)
+                        timer = _arrive_later(ctx, arrive_later, arrive_after)
+                    state, tail = dag_test(ctx, dag_id, date)
+                    if timer:
+                        timer.cancel()
+                    if state != "success":
+                        return False, f"el run de {date} acabó en {state}:\n{tail}"
+                    if log_contains and log_contains not in ctx.cache.get("last_dag_test_log", ""):
+                        return False, log_explain or f"el log del run no contiene {log_contains!r}"
+                for path in absent or []:
+                    if list(ctx.workdir.glob(path)):
+                        return False, f"{path} no debería existir"
+                for got, want in expect.items():
+                    problem = _compare(ctx.workdir / got, ctx.fixtures / want, got)
+                    if problem:
+                        prefix = "tras repetir los mismos runs (¿no es idempotente?), " if run else ""
+                        return False, prefix + problem
         return True, ""
     finally:
         if timer:
@@ -718,7 +744,7 @@ def dag_output(ctx: Ctx, dag_id: str, dates: list[str], expect: dict[str, str] |
 @check("command_output", lambda command, **_: f"`{command}` produce la salida esperada")
 def command_output(ctx: Ctx, command: str, service: str, expect: dict[str, str],
                    input: dict[str, str] | None = None, clean: list[str] | None = None,
-                   twice: bool = False, timeout: int = 600) -> Result:
+                   twice: bool = False, timeout: int = 600, pause: str | None = None) -> Result:
     """`dag_output` for katas, without Airflow: place inputs, clean outputs, run a command
     inside a service (twice if asked, to prove idempotency), compare the files it writes
     with fixtures and restore the inputs. Outputs are left for the learner to look at."""
@@ -729,7 +755,8 @@ def command_output(ctx: Ctx, command: str, service: str, expect: dict[str, str],
             for p in ctx.workdir.glob(pattern):
                 shutil.rmtree(p) if p.is_dir() else p.unlink()
         for attempt in range(2 if twice else 1):
-            r = ctx.compose.exec("bash", "-c", command, service=service, timeout=timeout)
+            with _paused(ctx, pause):
+                r = ctx.compose.exec("bash", "-c", command, service=service, timeout=timeout)
             if not r.ok:
                 return False, f"el comando falla:\n{(r.out + r.err).strip()[-1200:]}"
             for got, want in expect.items():

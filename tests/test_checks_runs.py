@@ -234,8 +234,7 @@ def test_dag_scheduled_run_waits_for_its_own_run(scheduler, final):
                          [other, _run("manual__1", final)]]
     ok, detail = lib.dag_scheduled_run(scheduler, "d", unpause_also=["consumer"])
     assert ok is (final == "success") and final in detail
-    unpaused = [a[-1] for _, a in scheduler.compose.calls if "unpause" in a]
-    assert unpaused == ["consumer", "d"]
+    assert scheduler.compose.scheduling == ["unpause consumer", "unpause d"]
 
 
 def test_dag_scheduled_run_times_out(scheduler):
@@ -537,3 +536,23 @@ def test_file_equals_ignores_line_endings_and_glob_count(ctx):
     assert not lib.file_equals(ctx, "a.csv", "want.csv")[0]
     assert lib.glob_count(ctx, "*.csv", 1)[0]
     assert "hay 1 ficheros" in lib.glob_count(ctx, "*.csv", 2)[1]
+
+
+@pytest.mark.parametrize("active,expected", [
+    (True, ["pause d", "unpause d"]), (False, ["pause d"])])
+@pytest.mark.parametrize("check,params", [
+    ("dag_test", {"dag_id": "d", "date": "2026-12-01"}),
+    ("dag_output", {"dag_id": "d", "dates": ["2026-12-01"]}),
+    ("command_ok", {"command": "run.sh", "service": "s", "pause": "d"})])
+def test_the_scheduler_stays_away_during_dags_test(ctx, active, expected, check, params):
+    ctx.compose.active_dags = {"d"} if active else set()
+    during = []
+
+    def run(service, args):
+        during.append(set(ctx.compose.active_dags))
+        return Proc(1, "DagRun Finished: dag_id=d, state=failed", "")
+    ctx.compose.on_exec = run
+    ok, _ = lib.CHECKS[check](ctx, **params)
+    assert not ok and during == [set()]
+    assert ctx.compose.scheduling == expected  # put back even after a failed run
+    assert ctx.compose.active_dags == ({"d"} if active else set())

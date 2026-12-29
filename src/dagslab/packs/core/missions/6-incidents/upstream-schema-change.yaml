@@ -109,6 +109,7 @@ criteria:
 - type: command_ok
   title: un formato desconocido hace fallar el run, y se entiende por qué
   service: airflow-scheduler
+  pause: daily_sales
   timeout: 900
   command:
   - python

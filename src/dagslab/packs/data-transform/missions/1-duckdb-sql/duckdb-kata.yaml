@@ -1,0 +1,162 @@
+schema_version: 1
+id: duckdb-kata
+title: 'Kata: DuckDB de CSV a Parquet'
+level: 1
+track: duckdb-sql
+guidance: guided
+minutes: 45
+workspace: project
+lesson: duckdb
+goal: |
+  Usa DuckDB solo, sin Airflow, para convertir un CSV de tickets de restaurante en un
+  resumen diario de ventas en Parquet particionado. Es la base de todo el track: leer con
+  tipos explícitos, agregar con SQL y escribir ficheros que otro pueda consultar.
+rules:
+  - "Un contenedor pequeño con DuckDB, escrito por ti. La carpeta del proyecto se monta en
+    /work, que también es el directorio de trabajo."
+  - "La lógica va en SQL: sql/01_tickets.sql, sql/02_daily_sales.sql y sql/03_export.sql.
+    run.py solo los ejecuta en orden contra data/kata.duckdb."
+  - "El dinero es DECIMAL, nunca DOUBLE."
+  - "`python run.py` se puede repetir: deja siempre lo que dicen los ficheros de entrada, ni
+    más ni menos."
+steps:
+  - title: Un contenedor con DuckDB
+    explain: |
+      Escribe tres ficheros en la carpeta del proyecto:
+      - requirements.txt con duckdb==2.0.1;
+      - Dockerfile desde python:3.13-slim que lo instala y deja WORKDIR en /work;
+      - docker-compose.yaml con un servicio `duckdb` que se construye con tu Dockerfile,
+        monta `.` en /work y se queda vivo (`sleep infinity`).
+      Para que los ficheros que escriba sean tuyos, usa `user: "${AIRFLOW_UID}:0"` y define
+      AIRFLOW_UID en .env con el resultado de `id -u`. Arráncalo con
+      `docker compose up -d --build`.
+    checks:
+      - {type: requirements_pinned}
+      - {type: dockerfile_from, image: "python:3.13-slim"}
+      - {type: compose_valid}
+      - {type: compose_services, services: [duckdb]}
+      - {type: compose_volume, target: /work, services: [duckdb]}
+      - {type: services_healthy, services: [duckdb], title: el contenedor duckdb está arriba}
+      - {type: python_import, module: duckdb, service: duckdb}
+  - title: Leer el CSV con tipos explícitos
+    explain: |
+      run.py se conecta a data/kata.duckdb y ejecuta los ficheros de sql/ por orden de
+      nombre. sql/01_tickets.sql crea la tabla `tickets` con las ocho columnas de
+      data/input/tickets.csv y estos tipos:
+        ticket_id, location_id, shift_id, status   VARCHAR
+        business_date                              DATE
+        opened_at, updated_at                      TIMESTAMP
+        total                                      DECIMAL(10,2)
+      Si dejas que DuckDB los adivine, `total` sale DOUBLE. Y lo que adivina depende del
+      fichero de cada día. Lánzalo con `docker compose exec duckdb python run.py`.
+    checks:
+      - {type: file_exists, path: run.py}
+      - {type: file_exists, path: sql/01_tickets.sql}
+      - {type: command_ok, service: duckdb, command: "cd /work && python run.py",
+         title: "`python run.py` acaba bien"}
+      - type: duckdb_assert
+        title: la tabla tickets tiene los tipos pedidos
+        service: duckdb
+        database: /work/data/kata.duckdb
+        query: |
+          select string_agg(column_name || ' ' || split_part(data_type, ' ', 1), ', ' order by column_name)
+          from information_schema.columns where table_name = 'tickets'
+        expect: "business_date DATE, location_id VARCHAR, opened_at TIMESTAMP, shift_id VARCHAR, status VARCHAR, ticket_id VARCHAR, total DECIMAL(10,2), updated_at TIMESTAMP"
+      - type: duckdb_assert
+        title: tickets tiene todas las filas del CSV
+        service: duckdb
+        database: /work/data/kata.duckdb
+        query: "select (select count(*) from tickets) = (select count(*) from read_csv('/work/data/input/tickets.csv', all_varchar = true))"
+        explain: "`tickets` no tiene las mismas filas que el CSV. Cárgalo entero: los filtros van después"
+  - title: Agregar
+    explain: |
+      sql/02_daily_sales.sql crea la tabla `daily_sales`, con una fila por día y local que
+      tenga algún ticket pagado (status = 'paid'):
+        business_date, location_id, location_name, tickets, revenue
+      `tickets` cuenta los tickets pagados y `revenue` suma su total. location_name sale de la
+      columna `name` de data/input/locations.csv.
+    checks:
+      - {type: file_exists, path: sql/02_daily_sales.sql}
+      - {type: command_ok, service: duckdb, command: "cd /work && python run.py",
+         title: "`python run.py` acaba bien"}
+      - type: duckdb_assert
+        title: daily_sales tiene una fila por día y local
+        service: duckdb
+        database: /work/data/kata.duckdb
+        query: "select count(*) > 0 and count(*) = count(distinct (business_date, location_id)) from daily_sales"
+        explain: "hay días y locales repetidos en daily_sales (o está vacía): agrupa solo por
+          día y local"
+      - type: duckdb_assert
+        title: revenue sigue siendo DECIMAL
+        service: duckdb
+        database: /work/data/kata.duckdb
+        query: "select data_type like 'DECIMAL%' from information_schema.columns where table_name = 'daily_sales' and column_name = 'revenue'"
+        explain: "revenue ya no es DECIMAL: en algún punto del cálculo pasa por DOUBLE"
+  - title: Escribir Parquet particionado
+    explain: |
+      sql/03_export.sql escribe daily_sales con COPY en data/output/daily_sales, en formato
+      Parquet y con una carpeta por día (business_date=2026-12-01/...). Las particiones
+      permiten leer un solo día sin abrir los demás ficheros. COPY crea daily_sales, pero no
+      sus carpetas padre: data/output la crea run.py.
+    checks:
+      - {type: file_exists, path: sql/03_export.sql}
+      - type: command_output
+        title: el Parquet tiene las ventas correctas
+        service: duckdb
+        command: cd /work && python run.py && python data/.dagslab/dump.py
+        input: {checks/dump.py: data/.dagslab/dump.py}
+        expect: {data/output/check_daily_sales.csv: expected/daily_sales.csv}
+      - {type: glob_count, pattern: "data/output/daily_sales/business_date=*", at_least: 5,
+         title: hay una partición por día}
+  - title: Aguanta otros ficheros
+    explain: |
+      dagslab cambia los dos CSV por otros con distintas fechas y locales, ejecuta run.py dos
+      veces y vuelve a comparar. Si ves días que ya no están en la entrada, piensa qué pasa
+      con las particiones que escribió la ejecución anterior.
+    checks:
+      - type: command_output
+        title: correcto con otros datos y al repetirlo
+        service: duckdb
+        command: cd /work && python run.py && python data/.dagslab/dump.py
+        input:
+          checks/dump.py: data/.dagslab/dump.py
+          variants/tickets.csv: data/input/tickets.csv
+          variants/locations.csv: data/input/locations.csv
+        twice: true
+        expect: {data/output/check_daily_sales.csv: expected/variant_daily_sales.csv}
+hints:
+  - |
+    Ve fichero a fichero. Con el contenedor arriba, `docker compose exec duckdb python` te da
+    una consola: `import duckdb`, conéctate a data/kata.duckdb y prueba cada consulta antes
+    de guardarla en su .sql.
+  - |
+    Herramientas: `read_csv(..., columns = {...})`, `create or replace table`, `group by all`,
+    `describe tickets`, y en COPY las opciones `format`, `partition_by` y las que deciden qué
+    pasa si la carpeta ya existe (`overwrite_or_ignore` y `overwrite` no hacen lo mismo).
+  - |
+    Esqueleto:
+      # run.py
+      with duckdb.connect("data/kata.duckdb") as con:
+          for path in sorted(Path("sql").glob("*.sql")):
+              ...
+      -- 01_tickets.sql
+      create or replace table tickets as select * from read_csv('...', columns = {...});
+      -- 02_daily_sales.sql
+      create or replace table daily_sales as select ... from tickets join ... group by ...;
+      -- 03_export.sql
+      copy (...) to 'data/output/daily_sales' (format parquet, partition_by (...), ...);
+reading:
+  - title: "DuckDB: importar CSV"
+    url: https://duckdb.org/docs/stable/data/csv/overview
+  - title: "DuckDB: escrituras particionadas"
+    url: https://duckdb.org/docs/stable/data/partitioning/partitioned_writes
+  - title: "DuckDB: API de Python"
+    url: https://duckdb.org/docs/stable/clients/python/overview
+expected: |
+  data/output/daily_sales/
+    business_date=2026-12-01/data_0.parquet
+    ...
+    business_date=2026-12-05/data_0.parquet
+  Para mirarlo, en una consola de `docker compose exec duckdb python`:
+    import duckdb
+    duckdb.sql("from read_parquet('data/output/daily_sales/*/*.parquet')").show()

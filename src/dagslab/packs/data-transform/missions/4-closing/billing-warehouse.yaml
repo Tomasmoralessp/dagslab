@@ -1,0 +1,203 @@
+schema_version: 1
+id: billing-warehouse
+title: 'Cierre: el warehouse de facturación, de la entrega al informe'
+level: 5
+track: closing
+guidance: free
+minutes: 480
+workspace: project
+lesson: data-quality
+goal: |
+  Ticket DATA-214, de Finanzas
+
+  «Cada mañana cuadramos a mano la facturación de los restaurantes con lo que han cobrado.
+  Queremos abrir Metabase a las 8 y tenerlo hecho: por día y por local, cuánto se vendió, cuánto
+  se cobró y la diferencia. Y poder bajar al detalle por producto, con el precio que tenía ese
+  día. La carpeta de la semana pasada ya la tenéis. Lo que más nos preocupa es que un día el informe
+  esté mal y nadie se dé cuenta. Preferimos ver el de ayer que uno equivocado.»
+
+  Lo que ha averiguado tu equipo sobre los ficheros del TPV:
+  - cada día llega una carpeta data/landing/YYYY-MM-DD/ con locations, products, shifts, tickets,
+    ticket_lines y payments (.csv). La fecha es la de entrega, no la de venta (business_date);
+  - un ticket puede llegar hasta dos días tarde, y puede llegar varias veces, en la misma entrega o en
+    otra: abierto y luego pagado, o pagado y al día siguiente anulado. Vale la versión con el
+    updated_at más reciente. Cada vez trae sus líneas otra vez, con los mismos line_id;
+  - products es la foto del catálogo de ese día, sin historia. updated_at dice desde cuándo valen sus datos;
+  - a veces hay líneas con importes negativos, productos que no están en el catálogo y locales que
+    no existen. Y una vez cambió el nombre de una columna sin avisar.
+
+  Tú decides la arquitectura. dagslab solo comprueba el contrato de salida.
+rules:
+- 'Un repo completo en la carpeta del proyecto: stack, DAG, proyecto de dbt, tests y DESIGN.md. Puedes partir del stack de tu lab. Contraseñas,
+  solo en .env, con WAREHOUSE_PASSWORD y AIRFLOW_CONN_WAREHOUSE entre ellas.'
+- 'Interfaz fija: DAG `billing_warehouse`, diario por intervalos (el día de entrega es data_interval_start), start_date 2026-12-01, catchup=False.
+  Servicio `warehouse` (Postgres, usuario y base `warehouse`) y conexión `warehouse`. dbt en /opt/airflow/dbt_venv/bin/dbt y su proyecto en dbt/, montado
+  en /opt/airflow/dbt.'
+- 'marts.daily_billing(business_date, location_id, tickets, sales, payments, difference), una fila por día de venta y local. tickets cuenta los que están `paid` en
+  su última versión y sales suma las líneas válidas de esos tickets. payments suma los pagos recibidos, también los de tickets que después se anularon: Finanzas quiere ver
+  lo que falta por devolver. difference es sales - payments. Lo que falte vale 0.'
+- 'marts.fact_ticket_lines(line_id, ticket_id, date_key, location_key, product_key, quantity, unit_price, line_total), una fila por línea válida de un ticket `paid`. date_key es
+  el entero YYYYMMDD de la fecha de venta y product_key apunta a la versión del producto en vigor ese día.'
+- 'marts.dim_date(date_key, date, year, month, day, iso_weekday), marts.dim_location(location_key, location_id, name, city) y marts.dim_product(product_key, product_id, name, category,
+  unit_price, valid_from, valid_to, is_current), SCD2 con valid_to abierto (null en la actual) y las fechas de updated_at.'
+- 'Los productos y locales que no existen apuntan a una fila con id y name `unknown`, sin precio (null). En daily_billing su location_id también es `unknown`. Esa venta no se pierde.'
+- 'quarantine.ticket_lines(line_id, ticket_id, quantity, line_total, reason): una fila por línea con quantity menor o igual que 0 o line_total negativo, con reason `negative_amount`. No
+  cuenta como venta.'
+- 'Si a un fichero le falta una columna que usas, o aparece un status que no es open, paid o void, el run falla y las tablas de marts se quedan como estaban. Usa un retry_delay de 10 segundos como mucho: un fichero roto no se arregla esperando. Cuando llega el
+  fichero corregido, repetir el día lo arregla.'
+- 'Repetir cualquier día deja lo mismo. Los días se procesan en orden: haz el backfill del 2026-12-01 al 2026-12-05 con --max-active-runs 1. Un día sin entrega se salta.'
+- 'En dbt: un snapshot `products_snapshot`, contrato activado en `daily_billing`, y tests unique, not_null y relationships en `fact_ticket_lines`.'
+- 'Tus tests de pytest viven en tests/ (montado en /opt/airflow/tests) y pasan con `python -m pytest /opt/airflow/tests` en airflow-scheduler. Como mínimo detectan un DAG que no
+  importa y prueban con datos inventados una función tuya que no necesite la base de datos.'
+- 'DESIGN.md, corto, con las secciones Grano, Idempotencia, Datos tardíos, Calidad y En producción (qué cambiarías con años de datos).'
+criteria:
+- {type: compose_valid}
+- {type: env_keys, keys: [WAREHOUSE_PASSWORD, AIRFLOW_CONN_WAREHOUSE]}
+- type: file_not_matches
+  path: docker-compose.yaml
+  pattern: (?im)^\s*-?\s*[A-Z0-9_]*(PASSWORD|SECRET|FERNET_KEY|TOKEN)[A-Z0-9_]*\s*[:=]\s*[\"']?(?!\$)[^\s\"'#]
+  title: docker-compose.yaml no tiene secretos escritos a mano
+  explain: Los secretos van en .env (fuera de git) o en una conexión de Airflow.
+- {type: file_matches, path: .gitignore, pattern: '^/?\.env\s*$', title: .gitignore excluye .env, explain: añade una línea `.env` a .gitignore}
+- type: file_matches
+  path: DESIGN.md
+  pattern: '^#+ +Grano\s*\n\s*[^\s#][^#]{60,}'
+  title: 'DESIGN.md explica: Grano'
+  explain: 'falta la sección «Grano» en DESIGN.md, con al menos un par de frases'
+- type: file_matches
+  path: DESIGN.md
+  pattern: '^#+ +Idempotencia\s*\n\s*[^\s#][^#]{60,}'
+  title: 'DESIGN.md explica: Idempotencia'
+  explain: 'falta la sección «Idempotencia» en DESIGN.md, con al menos un par de frases'
+- type: file_matches
+  path: DESIGN.md
+  pattern: '^#+ +Datos tardíos\s*\n\s*[^\s#][^#]{60,}'
+  title: 'DESIGN.md explica: Datos tardíos'
+  explain: 'falta la sección «Datos tardíos» en DESIGN.md, con al menos un par de frases'
+- type: file_matches
+  path: DESIGN.md
+  pattern: '^#+ +Calidad\s*\n\s*[^\s#][^#]{60,}'
+  title: 'DESIGN.md explica: Calidad'
+  explain: 'falta la sección «Calidad» en DESIGN.md, con al menos un par de frases'
+- type: file_matches
+  path: DESIGN.md
+  pattern: '^#+ +En producción\s*\n\s*[^\s#][^#]{60,}'
+  title: 'DESIGN.md explica: En producción'
+  explain: 'falta la sección «En producción» en DESIGN.md, con al menos un par de frases'
+- {type: services_healthy, services: [warehouse, airflow-scheduler, airflow-dag-processor]}
+- {type: dag_no_import_errors}
+- type: dag_structure
+  dag_id: billing_warehouse
+  timetable: CronDataIntervalTimetable
+  catchup: false
+- type: command_ok
+  title: tus tests pasan
+  service: airflow-scheduler
+  command: &pytest cd /opt/airflow && python -m pytest -q -p no:cacheprovider /opt/airflow/tests
+- type: tests_catch
+  label: un DAG que no importa
+  command: *pytest
+  swap: {broken/zz_broken_dag.py: dags/zz_broken_dag.py}
+- type: command_ok
+  title: el proyecto de dbt se lee sin errores
+  service: airflow-scheduler
+  command: cd /opt/airflow/dbt && /opt/airflow/dbt_venv/bin/dbt parse
+- {type: dbt_model, model: products_snapshot, materialized: snapshot, title: products_snapshot es un snapshot}
+- {type: dbt_model, model: daily_billing, contract: true, title: daily_billing tiene su contrato activado}
+- {type: dbt_model, model: fact_ticket_lines, tests: [unique, not_null, relationships], title: fact_ticket_lines tiene sus tests}
+- type: backfill_done
+  dag_id: billing_warehouse
+  start: '2026-12-01'
+  end: '2026-12-05'
+- type: command_output
+  title: los tres primeros días, ya completos, están bien en marts
+  service: airflow-scheduler
+  command: python /opt/airflow/data/.dagslab/play.py dump 2026-12-01 2026-12-03
+  input: {checks/play.py: data/.dagslab/play.py}
+  expect:
+    data/.dagslab/daily_billing.csv: expected/daily_billing.csv
+    data/.dagslab/fact_ticket_lines.csv: expected/fact_ticket_lines.csv
+- type: command_output
+  pause: billing_warehouse
+  title: siguen llegando entregas (tarde, repetidas, rotas y corregidas) y todo cuadra
+  service: airflow-scheduler
+  timeout: 2400
+  command: >-
+    python /opt/airflow/data/.dagslab/play.py 2026-12-06:2026-12-06:success 2026-12-07:2026-12-07:success 2026-12-08:2026-12-08:success 2026-12-09:2026-12-09:success -:2026-12-03:success renamed:2026-12-10:failed odd_status:2026-12-10:failed 2026-12-10:2026-12-10:success
+  input:
+    checks/play.py: data/.dagslab/play.py
+    variants/2026-12-06/locations.csv: data/.dagslab/cases/2026-12-06/locations.csv
+    variants/2026-12-06/products.csv: data/.dagslab/cases/2026-12-06/products.csv
+    variants/2026-12-06/shifts.csv: data/.dagslab/cases/2026-12-06/shifts.csv
+    variants/2026-12-06/tickets.csv: data/.dagslab/cases/2026-12-06/tickets.csv
+    variants/2026-12-06/ticket_lines.csv: data/.dagslab/cases/2026-12-06/ticket_lines.csv
+    variants/2026-12-06/payments.csv: data/.dagslab/cases/2026-12-06/payments.csv
+    variants/2026-12-07/locations.csv: data/.dagslab/cases/2026-12-07/locations.csv
+    variants/2026-12-07/products.csv: data/.dagslab/cases/2026-12-07/products.csv
+    variants/2026-12-07/shifts.csv: data/.dagslab/cases/2026-12-07/shifts.csv
+    variants/2026-12-07/tickets.csv: data/.dagslab/cases/2026-12-07/tickets.csv
+    variants/2026-12-07/ticket_lines.csv: data/.dagslab/cases/2026-12-07/ticket_lines.csv
+    variants/2026-12-07/payments.csv: data/.dagslab/cases/2026-12-07/payments.csv
+    variants/2026-12-08/locations.csv: data/.dagslab/cases/2026-12-08/locations.csv
+    variants/2026-12-08/products.csv: data/.dagslab/cases/2026-12-08/products.csv
+    variants/2026-12-08/shifts.csv: data/.dagslab/cases/2026-12-08/shifts.csv
+    variants/2026-12-08/tickets.csv: data/.dagslab/cases/2026-12-08/tickets.csv
+    variants/2026-12-08/ticket_lines.csv: data/.dagslab/cases/2026-12-08/ticket_lines.csv
+    variants/2026-12-08/payments.csv: data/.dagslab/cases/2026-12-08/payments.csv
+    variants/2026-12-09/locations.csv: data/.dagslab/cases/2026-12-09/locations.csv
+    variants/2026-12-09/products.csv: data/.dagslab/cases/2026-12-09/products.csv
+    variants/2026-12-09/shifts.csv: data/.dagslab/cases/2026-12-09/shifts.csv
+    variants/2026-12-09/tickets.csv: data/.dagslab/cases/2026-12-09/tickets.csv
+    variants/2026-12-09/ticket_lines.csv: data/.dagslab/cases/2026-12-09/ticket_lines.csv
+    variants/2026-12-09/payments.csv: data/.dagslab/cases/2026-12-09/payments.csv
+    variants/2026-12-10/locations.csv: data/.dagslab/cases/2026-12-10/locations.csv
+    variants/2026-12-10/products.csv: data/.dagslab/cases/2026-12-10/products.csv
+    variants/2026-12-10/shifts.csv: data/.dagslab/cases/2026-12-10/shifts.csv
+    variants/2026-12-10/tickets.csv: data/.dagslab/cases/2026-12-10/tickets.csv
+    variants/2026-12-10/ticket_lines.csv: data/.dagslab/cases/2026-12-10/ticket_lines.csv
+    variants/2026-12-10/payments.csv: data/.dagslab/cases/2026-12-10/payments.csv
+    variants/renamed/locations.csv: data/.dagslab/cases/renamed/locations.csv
+    variants/renamed/products.csv: data/.dagslab/cases/renamed/products.csv
+    variants/renamed/shifts.csv: data/.dagslab/cases/renamed/shifts.csv
+    variants/renamed/tickets.csv: data/.dagslab/cases/renamed/tickets.csv
+    variants/renamed/ticket_lines.csv: data/.dagslab/cases/renamed/ticket_lines.csv
+    variants/renamed/payments.csv: data/.dagslab/cases/renamed/payments.csv
+    variants/odd_status/locations.csv: data/.dagslab/cases/odd_status/locations.csv
+    variants/odd_status/products.csv: data/.dagslab/cases/odd_status/products.csv
+    variants/odd_status/shifts.csv: data/.dagslab/cases/odd_status/shifts.csv
+    variants/odd_status/tickets.csv: data/.dagslab/cases/odd_status/tickets.csv
+    variants/odd_status/ticket_lines.csv: data/.dagslab/cases/odd_status/ticket_lines.csv
+    variants/odd_status/payments.csv: data/.dagslab/cases/odd_status/payments.csv
+  expect:
+    data/.dagslab/daily_billing.csv: expected/variant/daily_billing.csv
+    data/.dagslab/fact_ticket_lines.csv: expected/variant/fact_ticket_lines.csv
+    data/.dagslab/dim_product.csv: expected/variant/dim_product.csv
+    data/.dagslab/quarantine.csv: expected/variant/quarantine.csv
+hints:
+- 'Antes de escribir código, contesta en DESIGN.md: qué es una fila de cada tabla, qué guardas tal como llega y qué puedes volver a calcular desde ahí. Si cada entrega queda
+  guardada con su fecha, casi todo lo demás se puede rehacer.'
+- 'Ya tienes las piezas: la carga por día y las puertas de data-contracts, el snapshot de dbt-incremental-snapshots, las claves y el miembro desconocido de kimball-star. Lo nuevo es que la
+  clave de la carga es la fecha de entrega y la del informe es la de venta. En Postgres, `distinct on (...)` deja la última versión en una línea.'
+- |
+  Esqueleto:
+    <validar y cargar la entrega en raw, con delivered_on>
+      >> <dbt build en un esquema que nadie lee>
+      >> <publicar en marts y quarantine, en una transacción>
+    dbt/
+      models/staging/  la última versión de cada ticket, línea y pago
+      snapshots/       products_snapshot
+      models/marts/    dimensiones, hecho, daily_billing (cada medida se agrega por su lado)
+reading:
+- title: 'Airflow: buenas prácticas'
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/best-practices.html
+- title: 'dbt: cómo estructurar un proyecto'
+  url: https://docs.getdbt.com/best-practices/how-we-structure/1-guide-overview
+- title: 'Postgres: SELECT DISTINCT ON'
+  url: https://www.postgresql.org/docs/16/sql-select.html
+expected: |
+  select * from marts.daily_billing order by business_date, location_id
+    business_date  location_id  tickets  sales   payments  difference
+    2026-12-01     L01                9  473.00    473.00        0.00
+    2026-12-01     L02                4  297.30    366.40      -69.10
+    ...
+  Los checks entregan también los días del 6 al 10 de diciembre: los verás después en tus tablas.

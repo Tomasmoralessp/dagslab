@@ -1,0 +1,147 @@
+schema_version: 1
+id: sql-window-dedup
+title: 'Deduplicar y comparar días con funciones de ventana'
+level: 2
+track: duckdb-sql
+guidance: semi
+minutes: 90
+workspace: lab
+lesson: duckdb
+goal: |
+  El TPV exporta cada día los tickets de los restaurantes, y a veces repite el mismo ticket:
+  una versión abierta y luego la cerrada, o la misma fila dos veces. Escribe el DAG
+  `tickets_report`, que cada día se queda con la última versión de cada ticket y calcula un
+  informe por local con ranking, acumulado del mes y comparación con el día anterior.
+  Después rellena la primera semana con un backfill.
+rules:
+- 'Diario por intervalos (CronDataIntervalTimetable en UTC), start_date 2026-10-01, catchup=False,
+  al menos 2 retries y al menos 2 tareas. El día que se procesa es data_interval_start. No uses `ds`:
+  en `dags test` no coincide con el inicio del intervalo.'
+- 'Entrada: data/input/sql-window-dedup/tickets/YYYY-MM-DD.csv, un fichero por business_date.
+  Si no hay fichero de ese día, la tarea se salta (skipped) y no se escribe nada.'
+- 'Tickets limpios: data/output/sql-window-dedup/tickets/business_date=YYYY-MM-DD/tickets.parquet,
+  con las mismas columnas que el CSV, total en DECIMAL(10,2) y una fila por ticket_id: la de
+  updated_at más reciente. Puede haber filas idénticas repetidas.'
+- 'Informe: data/output/sql-window-dedup/report/YYYY-MM-DD.csv, una fila por local con algún
+  ticket pagado ese día, ordenado por location_id. Columnas: location_id, tickets, revenue, day_rank,
+  month_revenue, previous_day_revenue, change. Los importes, con 2 decimales.'
+- 'Solo cuentan los tickets cuya última versión es `paid`. Un ticket pagado y después anulado no
+  cuenta.'
+- 'day_rank ordena los locales por revenue del día, de mayor a menor. Si dos empatan comparten
+  puesto y el siguiente se salta (1, 1, 3).'
+- 'month_revenue acumula el revenue del local desde el día 1 de ese mes hasta el día del informe,
+  incluido. previous_day_revenue es el revenue del local el día natural anterior, aunque sea de otro mes,
+  o 0.00 si no vendió. change es revenue - previous_day_revenue.'
+- 'El informe de un día nunca usa datos de días posteriores: repetir un día pasado da el mismo
+  fichero. Como sí usa los anteriores, lanza el backfill en orden, con --max-active-runs 1.'
+- 'Haz el backfill del 2026-12-01 al 2026-12-05.'
+criteria:
+- {type: services_healthy, services: [airflow-scheduler]}
+- {type: dag_no_import_errors}
+- type: dag_structure
+  dag_id: tickets_report
+  timetable: CronDataIntervalTimetable
+  catchup: false
+  min_tasks: 2
+  retries_at_least: 2
+- type: backfill_done
+  dag_id: tickets_report
+  start: '2026-12-01'
+  end: '2026-12-05'
+- type: glob_count
+  title: hay tickets limpios de los cinco días
+  pattern: data/output/sql-window-dedup/tickets/business_date=2026-12-0[1-5]/tickets.parquet
+  at_least: 5
+- type: duckdb_assert
+  title: en los tickets limpios no se repite ningún ticket_id
+  query: select count(*) - count(distinct ticket_id) from read_parquet('/opt/airflow/data/output/sql-window-dedup/tickets/*/tickets.parquet')
+  expect: '0'
+  explain: quedan tickets repetidos en los Parquet. Numera las versiones de cada ticket_id por updated_at
+    y quédate con una sola, también cuando dos filas son idénticas
+- type: duckdb_assert
+  title: ningún ticket desaparece al deduplicar
+  query: >-
+    select (select count(distinct ticket_id) from read_parquet('/opt/airflow/data/output/sql-window-dedup/tickets/business_date=2026-12-0[1-5]/tickets.parquet'))
+    = (select count(distinct ticket_id) from read_csv('/opt/airflow/data/input/sql-window-dedup/tickets/2026-12-0[1-5].csv', all_varchar = true))
+  explain: faltan tickets en los Parquet. Aquí van todos, también los abiertos y los anulados. El
+    filtro de pagados es del informe
+- type: duckdb_assert
+  title: total es DECIMAL(10,2) en los tickets limpios
+  query: select typeof(total) from read_parquet('/opt/airflow/data/output/sql-window-dedup/tickets/*/tickets.parquet') limit 1
+  expect: DECIMAL(10,2)
+- type: file_equals
+  title: el informe del 1 de diciembre es correcto
+  path: data/output/sql-window-dedup/report/2026-12-01.csv
+  expected: expected/2026-12-01.csv
+- type: file_equals
+  title: el informe del 2 de diciembre es correcto
+  path: data/output/sql-window-dedup/report/2026-12-02.csv
+  expected: expected/2026-12-02.csv
+- type: file_equals
+  title: el informe del 3 de diciembre es correcto
+  path: data/output/sql-window-dedup/report/2026-12-03.csv
+  expected: expected/2026-12-03.csv
+- type: file_equals
+  title: el informe del 4 de diciembre es correcto
+  path: data/output/sql-window-dedup/report/2026-12-04.csv
+  expected: expected/2026-12-04.csv
+- type: file_equals
+  title: el informe del 5 de diciembre es correcto
+  path: data/output/sql-window-dedup/report/2026-12-05.csv
+  expected: expected/2026-12-05.csv
+- type: dag_output
+  title: correcto en otros días, y al repetir uno pasado
+  dag_id: tickets_report
+  dates: ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-02']
+  input:
+    variants/2026-10-31.csv: data/input/sql-window-dedup/tickets/2026-10-31.csv
+    variants/2026-11-01.csv: data/input/sql-window-dedup/tickets/2026-11-01.csv
+    variants/2026-11-02.csv: data/input/sql-window-dedup/tickets/2026-11-02.csv
+    variants/2026-11-03.csv: data/input/sql-window-dedup/tickets/2026-11-03.csv
+  clean:
+  - data/output/sql-window-dedup/tickets/business_date=2026-10-*
+  - data/output/sql-window-dedup/tickets/business_date=2026-11-*
+  - data/output/sql-window-dedup/report/2026-10-*.csv
+  - data/output/sql-window-dedup/report/2026-11-*.csv
+  expect:
+    data/output/sql-window-dedup/report/2026-10-31.csv: expected/variant/2026-10-31.csv
+    data/output/sql-window-dedup/report/2026-11-01.csv: expected/variant/2026-11-01.csv
+    data/output/sql-window-dedup/report/2026-11-02.csv: expected/variant/2026-11-02.csv
+    data/output/sql-window-dedup/report/2026-11-03.csv: expected/variant/2026-11-03.csv
+- type: dag_output
+  title: un día sin fichero se salta sin escribir nada
+  dag_id: tickets_report
+  dates: ['2026-10-21']
+  absent:
+  - data/output/sql-window-dedup/report/2026-10-20.csv
+  - data/output/sql-window-dedup/tickets/business_date=2026-10-20
+hints:
+- Divide el problema en dos preguntas. Primero, cuál es la versión buena de cada ticket, sin mirar
+  todavía si está pagado. Después, qué días necesita el informe para poder comparar y acumular.
+- 'Herramientas: `qualify row_number() over (...)`, `rank()`, `sum(...) over (partition by ... order
+  by ...)`, `lag` o un marco `range between interval ...`, `date_trunc(''month'', ...)`,
+  `read_parquet` con comodines y `raise AirflowSkipException(...)` (de airflow.sdk.exceptions). Cuidado con `lag`:
+  devuelve la fila anterior, y un local puede cerrar un día.'
+- |
+  Esqueleto:
+    @task
+    def clean_tickets(data_interval_start=None) -> str: ...   # CSV del día -> Parquet
+    @task
+    def build_report(day: str) -> str: ...                    # Parquet hasta ese día -> CSV
+  y el SQL del informe, en CTEs:
+    with daily as (... una fila por local y día, solo pagados ...),
+    windows as (select *, rank() over (...), sum(revenue) over (...), ... from daily)
+    select ... from windows where business_date = <día> order by location_id
+reading:
+- title: 'DuckDB: funciones de ventana'
+  url: https://duckdb.org/docs/stable/sql/functions/window_functions
+- title: 'DuckDB: QUALIFY'
+  url: https://duckdb.org/docs/stable/sql/query_syntax/qualify
+- title: Backfill (3.4.1)
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/backfill.html
+expected: |
+  data/output/sql-window-dedup/report/2026-12-02.csv
+    location_id,tickets,revenue,day_rank,month_revenue,previous_day_revenue,change
+    L01,12,804.10,1,1178.10,374.00,430.10
+    L02,11,571.60,3,1381.70,810.10,-238.50
+    L03,11,590.70,2,1096.70,506.00,84.70

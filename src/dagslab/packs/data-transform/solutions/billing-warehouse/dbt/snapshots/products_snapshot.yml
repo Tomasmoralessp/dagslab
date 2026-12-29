@@ -1,0 +1,7 @@
+snapshots:
+  - name: products_snapshot
+    relation: ref('stg_products')
+    config:
+      unique_key: product_id
+      strategy: timestamp
+      updated_at: updated_at

@@ -1,0 +1,147 @@
+schema_version: 1
+id: kimball-star
+title: 'Esquema en estrella: hechos, dimensiones y huérfanos'
+level: 3
+track: duckdb-sql
+guidance: semi
+minutes: 150
+workspace: lab
+lesson: duckdb
+goal: |
+  Finanzas quiere analizar la facturación de los restaurantes por día, local, turno y
+  producto, y cuadrar lo vendido con lo cobrado. Escribe el DAG `billing_star`, que modela
+  esos datos como un esquema en estrella de Kimball en DuckDB, un día por run.
+rules:
+- 'Diario por intervalos (CronDataIntervalTimetable en UTC), start_date 2026-11-01, catchup=False,
+  al menos 2 retries y al menos 3 tareas. El día es data_interval_start, no `ds`. Si no existe la carpeta
+  del día, el run se salta.'
+- 'Entrada: data/input/kimball-star/YYYY-MM-DD/ con locations, products, shifts, tickets, ticket_lines y payments
+  (.csv). Los tres últimos y shifts traen solo lo de ese día. products trae todas las versiones hasta ese día:
+  un producto que cambia de precio sale varias veces, y `updated_at` dice desde qué día vale cada una.'
+- 'Salida: data/warehouse/star.duckdb. Todas las claves *_key son subrogadas menos date_key, que es el entero YYYYMMDD.
+  Pueden ser enteros o texto, pero tienen que ser estables: volver a cargar no cambia la clave de una fila.'
+- 'dim_date(date_key, date, year, month, day, iso_weekday, is_weekend), con iso_weekday de 1 (lunes) a 7. dim_location(location_key,
+  location_id, name, city). dim_shift(shift_key, shift_id, name, opened_at, closed_at).'
+- 'dim_product es SCD2: product_key, product_id, name, category, unit_price, vat_rate, valid_from, valid_to, is_current.
+  Una clave por versión. valid_from es la fecha de updated_at y valid_to es el valid_from de la versión siguiente, o null.'
+- 'fact_ticket_lines, una fila por línea de ticket: line_id, ticket_id, line_number, date_key, location_key,
+  shift_key, product_key, status, quantity, unit_price, line_total. product_key apunta a la versión en vigor ese
+  día. Van también las líneas de tickets anulados, con su status.'
+- 'fact_payments, una fila por pago: payment_id, ticket_id, date_key, location_key, method, amount. El día es el de la
+  carpeta y el local sale del ticket.'
+- 'Miembro desconocido: dim_location, dim_shift y dim_product tienen una fila con clave -1 e id `unknown`. En dim_product, su precio es null. Un producto o un
+  local que no existe apunta ahí, y también el local de un pago cuyo ticket no ha llegado. Ninguna venta ni ningún pago se pierde.'
+- 'Tabla o vista daily_reconciliation(business_date, location_id, sales, payments, difference): por día y local, suma de
+  line_total de los tickets `paid`, suma de los pagos y sales - payments. Si un lado no tiene datos vale 0.'
+- 'Repetir cualquier día deja lo mismo. Haz el backfill del 2026-12-01 al 2026-12-05 con --max-active-runs 1.'
+criteria:
+- {type: services_healthy, services: [airflow-scheduler]}
+- {type: dag_no_import_errors}
+- type: dag_structure
+  dag_id: billing_star
+  timetable: CronDataIntervalTimetable
+  catchup: false
+  min_tasks: 3
+  retries_at_least: 2
+- type: backfill_done
+  dag_id: billing_star
+  start: '2026-12-01'
+  end: '2026-12-05'
+- type: duckdb_assert
+  title: las dimensiones tienen su miembro desconocido, con clave -1
+  database: /opt/airflow/data/warehouse/star.duckdb
+  query: |
+    select (select count(*) from dim_location where location_key::varchar = '-1' and location_id = 'unknown')
+      || ' ' || (select count(*) from dim_shift where shift_key::varchar = '-1' and shift_id = 'unknown')
+      || ' ' || (select count(*) from dim_product where product_key::varchar = '-1' and product_id = 'unknown')
+  expect: 1 1 1
+  explain: cada una de las tres dimensiones necesita exactamente una fila con clave -1 y su id a `unknown`
+- type: duckdb_assert
+  title: ninguna clave se repite en su dimensión
+  database: /opt/airflow/data/warehouse/star.duckdb
+  query: |
+    select (select count(*) = count(distinct date_key) from dim_date)
+      and (select count(*) = count(distinct location_key) from dim_location)
+      and (select count(*) = count(distinct shift_key) from dim_shift)
+      and (select count(*) = count(distinct product_key) from dim_product)
+  explain: hay claves repetidas en una dimensión, y cada join con ella multiplicará filas. En dim_product cada
+    versión lleva su propia clave
+- type: command_output
+  title: el esquema en estrella es correcto
+  service: airflow-scheduler
+  command: python /opt/airflow/data/.dagslab/dump.py
+  input: {checks/dump.py: data/.dagslab/dump.py}
+  expect:
+    data/.dagslab/ticket_lines.csv: expected/ticket_lines.csv
+    data/.dagslab/payments.csv: expected/payments.csv
+    data/.dagslab/products.csv: expected/products.csv
+    data/.dagslab/dates.csv: expected/dates.csv
+    data/.dagslab/reconciliation.csv: expected/reconciliation.csv
+- type: command_output
+  pause: billing_star
+  title: correcto en otros días, con más huérfanos y repitiendo uno antiguo
+  service: airflow-scheduler
+  command: bash /opt/airflow/data/.dagslab/scenario.sh 2026-11-20 2026-11-21 2026-11-22 2026-11-23 2026-11-21
+  input:
+    checks/scenario.sh: data/.dagslab/scenario.sh
+    checks/dump.py: data/.dagslab/dump.py
+    variants/2026-11-19/locations.csv: data/input/kimball-star/2026-11-19/locations.csv
+    variants/2026-11-19/products.csv: data/input/kimball-star/2026-11-19/products.csv
+    variants/2026-11-19/shifts.csv: data/input/kimball-star/2026-11-19/shifts.csv
+    variants/2026-11-19/tickets.csv: data/input/kimball-star/2026-11-19/tickets.csv
+    variants/2026-11-19/ticket_lines.csv: data/input/kimball-star/2026-11-19/ticket_lines.csv
+    variants/2026-11-19/payments.csv: data/input/kimball-star/2026-11-19/payments.csv
+    variants/2026-11-20/locations.csv: data/input/kimball-star/2026-11-20/locations.csv
+    variants/2026-11-20/products.csv: data/input/kimball-star/2026-11-20/products.csv
+    variants/2026-11-20/shifts.csv: data/input/kimball-star/2026-11-20/shifts.csv
+    variants/2026-11-20/tickets.csv: data/input/kimball-star/2026-11-20/tickets.csv
+    variants/2026-11-20/ticket_lines.csv: data/input/kimball-star/2026-11-20/ticket_lines.csv
+    variants/2026-11-20/payments.csv: data/input/kimball-star/2026-11-20/payments.csv
+    variants/2026-11-21/locations.csv: data/input/kimball-star/2026-11-21/locations.csv
+    variants/2026-11-21/products.csv: data/input/kimball-star/2026-11-21/products.csv
+    variants/2026-11-21/shifts.csv: data/input/kimball-star/2026-11-21/shifts.csv
+    variants/2026-11-21/tickets.csv: data/input/kimball-star/2026-11-21/tickets.csv
+    variants/2026-11-21/ticket_lines.csv: data/input/kimball-star/2026-11-21/ticket_lines.csv
+    variants/2026-11-21/payments.csv: data/input/kimball-star/2026-11-21/payments.csv
+    variants/2026-11-22/locations.csv: data/input/kimball-star/2026-11-22/locations.csv
+    variants/2026-11-22/products.csv: data/input/kimball-star/2026-11-22/products.csv
+    variants/2026-11-22/shifts.csv: data/input/kimball-star/2026-11-22/shifts.csv
+    variants/2026-11-22/tickets.csv: data/input/kimball-star/2026-11-22/tickets.csv
+    variants/2026-11-22/ticket_lines.csv: data/input/kimball-star/2026-11-22/ticket_lines.csv
+    variants/2026-11-22/payments.csv: data/input/kimball-star/2026-11-22/payments.csv
+  expect:
+    data/.dagslab/ticket_lines.csv: expected/variant/ticket_lines.csv
+    data/.dagslab/payments.csv: expected/variant/payments.csv
+    data/.dagslab/products.csv: expected/variant/products.csv
+    data/.dagslab/dates.csv: expected/variant/dates.csv
+    data/.dagslab/reconciliation.csv: expected/variant/reconciliation.csv
+hints:
+- Empieza por el grano de cada hecho y escríbelo como comentario en su tabla. Después piensa de qué depende
+  cada clave. Si es un contador que se recalcula en cada carga, los hechos que ya apuntaban a ella se quedan
+  mirando a otra fila.
+- 'Herramientas: una clave calculada con `md5(...)` o `hash(...)` sobre la clave natural, `insert or replace into`, `lead(...)` para
+  valid_to, `left join` más `coalesce(..., -1)` para los huérfanos, y `full join` entre dos agregados para la conciliación. Si
+  unes líneas y pagos por ticket_id, un ticket con dos pagos cuenta doble.'
+- |
+  Esqueleto:
+    create_schema() >> load_dimensions >> load_facts
+  y en el SQL de los hechos:
+    delete from fact_ticket_lines where date_key = <día>;
+    insert into fact_ticket_lines
+    select ..., coalesce(<dimensión>.<clave>, <desconocido>), ...
+    from <líneas> join <tickets> using (ticket_id)
+    left join dim_product on <mismo producto> and <versión en vigor ese día>
+    left join ...
+reading:
+- title: 'Kimball: técnicas de modelado dimensional'
+  url: https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/
+- title: 'Kimball: declarar el grano'
+  url: https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/grain/
+- title: 'DuckDB: INSERT y ON CONFLICT'
+  url: https://duckdb.org/docs/stable/sql/statements/insert
+expected: |
+  select * from daily_reconciliation order by business_date, location_id
+    business_date  location_id  sales   payments  difference
+    2026-12-01     L01     394.50  394.50    0.00
+    2026-12-01     L02     405.90  405.90    0.00
+    ...

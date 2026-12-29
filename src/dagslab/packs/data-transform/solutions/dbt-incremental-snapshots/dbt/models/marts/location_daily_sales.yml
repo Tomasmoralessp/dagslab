@@ -1,0 +1,8 @@
+models:
+  - name: location_daily_sales
+    description: Paid sales per day and location. loaded_as_of says which run computed the row.
+    columns:
+      - name: business_date
+        data_tests: [not_null]
+      - name: location_id
+        data_tests: [not_null]

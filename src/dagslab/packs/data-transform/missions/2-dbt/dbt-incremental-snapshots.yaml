@@ -1,0 +1,108 @@
+schema_version: 1
+id: dbt-incremental-snapshots
+title: 'dbt incremental y snapshots, con datos que llegan tarde'
+level: 3
+track: dbt
+guidance: semi
+minutes: 120
+workspace: project
+folder: dbt-kata
+lesson: dbt
+builds_on: [dbt-kata]
+goal: |
+  Recalcular toda la historia cada día sale caro, y si solo guardas el catálogo de hoy pierdes los
+  precios de ayer. Sobre el proyecto de la kata, añade un modelo incremental que aguante
+  tickets que llegan tarde y un snapshot que guarde cada versión de los productos.
+rules:
+- 'Sigues en la carpeta de dbt-kata y con el mismo contenedor. Lo que ya escribiste ahí se queda.'
+- 'Entrada nueva en data/landing/. tickets/YYYY-MM-DD.csv trae lo que se entregó ese día: la columna delivered_on
+  es la fecha de entrega y business_date la de la venta. Un ticket llega como mucho 2 días tarde. products.csv es
+  el registro de versiones de cada producto, con updated_at.'
+- 'La variable de dbt `as_of` dice qué día es para el pipeline. Con ella, dbt solo ve los tickets con delivered_on <=
+  as_of y las versiones de producto con updated_at hasta ese día incluido. Se pasa con --vars "{as_of: ''2026-12-03''}" y
+  tiene un valor por defecto en dbt_project.yml.'
+- 'Modelo `location_daily_sales`, incremental, en models/marts: una fila por business_date y location_id con tickets
+  pagados. Columnas: business_date, location_id, tickets, revenue DECIMAL(12,2) y loaded_as_of (DATE: el as_of del run que calculó
+  la fila por última vez).'
+- 'Cada run incremental recalcula enteros 3 días de venta: as_of y los dos anteriores. El resto de la tabla no se toca.'
+- 'Snapshot `products_snapshot`, con una fila por versión de cada producto. Parte de un modelo con el catálogo vigente en
+  as_of (una fila por producto, con product_id, name, unit_price y updated_at). dbt_valid_from tiene que ser la fecha
+  real del cambio, no la hora a la que ejecutas dbt.'
+- 'Repetir el último día no cambia nada. Y un --full-refresh da las mismas ventas que los runs incrementales uno
+  a uno, aparte de loaded_as_of.'
+criteria:
+- {type: compose_valid}
+- {type: services_healthy, services: [dbt], title: el contenedor dbt está arriba}
+- {type: file_matches, path: dbt/dbt_project.yml, pattern: '^\s*as_of\s*:', title: as_of tiene un valor por defecto en dbt_project.yml,
+   explain: 'define `vars: {as_of: ...}` en dbt_project.yml, para que `dbt build` funcione también sin --vars'}
+- {type: command_ok, service: dbt, command: "cd /work/dbt && dbt build", title: '`dbt build` acaba bien sin --vars'}
+- {type: dbt_model, model: location_daily_sales, materialized: incremental}
+- {type: dbt_model, model: products_snapshot, materialized: snapshot}
+- {type: dbt_results, nodes: [location_daily_sales, products_snapshot], title: se han ejecutado el modelo y el snapshot}
+- type: command_output
+  title: día a día, los tickets tardíos entran y la historia de precios es correcta
+  service: dbt
+  command: bash /work/data/.dagslab/scenario.sh 2026-12-01 2026-12-02 2026-12-03 2026-12-04 2026-12-05 2026-12-06 2026-12-06
+  input:
+    checks/scenario.sh: data/.dagslab/scenario.sh
+    checks/dump.py: data/.dagslab/dump.py
+  expect:
+    data/.dagslab/incremental_sales.csv: expected/incremental_sales.csv
+    data/.dagslab/incremental_products.csv: expected/products.csv
+    data/.dagslab/full_refresh_sales.csv: expected/full_refresh_sales.csv
+    data/.dagslab/full_refresh_products.csv: expected/products.csv
+- type: command_output
+  title: correcto con otros datos
+  service: dbt
+  command: bash /work/data/.dagslab/scenario.sh 2026-11-03 2026-11-04 2026-11-05 2026-11-06 2026-11-07 2026-11-08 2026-11-08
+  input:
+    checks/scenario.sh: data/.dagslab/scenario.sh
+    checks/dump.py: data/.dagslab/dump.py
+    variants/products.csv: data/landing/products.csv
+    variants/tickets/2026-11-03.csv: data/landing/tickets/2026-12-01.csv
+    variants/tickets/2026-11-04.csv: data/landing/tickets/2026-12-02.csv
+    variants/tickets/2026-11-05.csv: data/landing/tickets/2026-12-03.csv
+    variants/tickets/2026-11-06.csv: data/landing/tickets/2026-12-04.csv
+    variants/tickets/2026-11-07.csv: data/landing/tickets/2026-12-05.csv
+    variants/tickets/2026-11-08.csv: data/landing/tickets/2026-12-06.csv
+  expect:
+    data/.dagslab/incremental_sales.csv: expected/variant/incremental_sales.csv
+    data/.dagslab/incremental_products.csv: expected/variant/products.csv
+    data/.dagslab/full_refresh_sales.csv: expected/variant/full_refresh_sales.csv
+    data/.dagslab/full_refresh_products.csv: expected/variant/products.csv
+hints:
+- Empieza con el modelo como tabla normal y ejecútalo con as_of en días seguidos. Cuando el resultado sea
+  correcto, piensa qué filas podrían haber cambiado desde el run anterior. Mirar solo los días nuevos
+  deja fuera los tickets que llegan tarde.
+- 'Herramientas: `is_incremental()`, `unique_key` con una lista de columnas, `incremental_strategy`, `var("as_of")`, `qualify
+  row_number()` para el catálogo vigente, y un snapshot en YAML con `relation`, `unique_key` y `strategy`. Compara
+  qué fecha usa cada estrategia, `timestamp` y `check`, como dbt_valid_from. Para empezar de cero, borra data/billing.duckdb.'
+- |
+  Esqueleto:
+    -- models/marts/location_daily_sales.sql
+    {{ config(materialized='incremental', unique_key=[...]) }}
+    select ..., '{{ var("as_of") }}'::date as loaded_as_of
+    from {{ ref(...) }}
+    where <pagados>
+    {% if is_incremental() %} and <solo los días que se recalculan> {% endif %}
+    group by ...
+    # snapshots/products_snapshot.yml
+    snapshots:
+      - name: products_snapshot
+        relation: ref(...)
+        config: {unique_key: ..., strategy: ..., ...}
+reading:
+- title: 'dbt: modelos incrementales'
+  url: https://docs.getdbt.com/docs/build/incremental-models
+- title: 'dbt: estrategias incrementales'
+  url: https://docs.getdbt.com/docs/build/incremental-strategy
+- title: 'dbt: snapshots'
+  url: https://docs.getdbt.com/docs/build/snapshots
+- title: 'dbt: variables de proyecto'
+  url: https://docs.getdbt.com/docs/build/project-variables
+expected: |
+  for d in 01 02 03 04 05 06; do
+    docker compose exec dbt dbt build --vars "{as_of: '2026-12-$d'}"
+  done
+  location_daily_sales tiene loaded_as_of 2026-12-03 en las ventas del día 1, 2026-12-04 en las del
+  día 2, y así hasta 2026-12-06 en las de los tres últimos días.

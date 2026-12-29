@@ -1,0 +1,4 @@
+location_id,tickets,revenue,day_rank,month_revenue,previous_day_revenue,change
+L01,13,444.80,3,444.80,0.00,444.80
+L02,9,757.80,1,757.80,0.00,757.80
+L03,10,515.60,2,515.60,0.00,515.60

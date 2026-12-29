@@ -1,0 +1,27 @@
+models:
+  - name: stg_tickets
+    description: One row per ticket.
+    columns:
+      - name: ticket_id
+        data_tests: [unique, not_null]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [paid, void]
+  - name: stg_ticket_lines
+    description: One row per ticket line.
+    columns:
+      - name: line_id
+        data_tests: [unique, not_null]
+      - name: ticket_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_tickets')
+                field: ticket_id
+  - name: stg_products
+    description: One row per product.
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]

@@ -1,0 +1,12 @@
+sources:
+  - name: landing
+    description: Files as the point of sale delivers them, one per delivery day.
+    tables:
+      - name: daily_tickets
+        config:
+          meta:
+            external_location: "read_csv('/work/data/landing/tickets/*.csv', header = true, all_varchar = true)"
+      - name: product_versions
+        config:
+          meta:
+            external_location: "read_csv('/work/data/landing/products.csv', header = true, all_varchar = true)"

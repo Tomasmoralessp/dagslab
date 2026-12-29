@@ -1,0 +1,37 @@
+models:
+  - name: dim_location
+    columns:
+      - name: location_key
+        data_tests: [unique, not_null]
+  - name: dim_product
+    columns:
+      - name: product_key
+        data_tests: [unique, not_null]
+  - name: fact_ticket_lines
+    columns:
+      - name: line_id
+        data_tests: [unique, not_null]
+      - name: product_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_key
+      - name: location_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_location')
+                field: location_key
+  - name: daily_billing
+    description: What finance reads.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - {name: business_date, data_type: date, data_tests: [not_null]}
+      - {name: location_id, data_type: text, data_tests: [not_null]}
+      - {name: tickets, data_type: integer}
+      - {name: sales, data_type: "numeric(12, 2)"}
+      - {name: payments, data_type: "numeric(12, 2)"}
+      - {name: difference, data_type: "numeric(12, 2)"}

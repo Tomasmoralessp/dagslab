@@ -1,0 +1,156 @@
+schema_version: 1
+id: sql-scd2
+title: 'Historia de precios: SCD tipo 2 a mano'
+level: 3
+track: duckdb-sql
+guidance: semi
+minutes: 120
+workspace: lab
+lesson: duckdb
+goal: |
+  Cada día llega una foto completa del catálogo de productos, sin historia: si un precio
+  cambia, el antiguo desaparece. Escribe el DAG `products_scd2`, que convierte esas fotos en
+  una dimensión de tipo 2 y valora las ventas de cada día con el precio que había ese día.
+rules:
+- 'Diario por intervalos (CronDataIntervalTimetable en UTC), start_date 2026-11-01, catchup=False,
+  al menos 2 retries y al menos 2 tareas. El día que se procesa es data_interval_start, no `ds`.'
+- 'Entrada en data/input/sql-scd2/: products/YYYY-MM-DD.csv (product_id, name, category, unit_price,
+  vat_rate) y ticket_lines/YYYY-MM-DD.csv (line_id, business_date, product_id, quantity). Las líneas
+  no traen el precio. Si no hay fotos de ese día, el run se salta (skipped).'
+- 'Historia: tabla `product_history` en data/warehouse/scd2.duckdb, con product_id, name, category,
+  unit_price DECIMAL(10,2), vat_rate DECIMAL(4,2), valid_from DATE, valid_to DATE e is_current BOOLEAN.'
+- 'Empieza una versión nueva cuando cambia cualquier atributo, no solo el precio. valid_from es el primer día
+  con esos valores. valid_to es el primer día en que ya no valen, o null si es la versión actual.
+  Dos versiones de un producto nunca se solapan.'
+- 'Un producto que falta en la foto se cierra ese día y deja de ser actual. Si vuelve, abre una versión
+  nueva, aunque sus datos sean los de antes. Lo mismo si un precio vuelve a un valor anterior.'
+- 'Ventas: data/output/sql-scd2/sales/YYYY-MM-DD.csv con product_id, quantity, unit_price y revenue, una fila
+  por producto vendido ese día, ordenada por product_id. unit_price es el precio en vigor ese día
+  y revenue es quantity * unit_price con 2 decimales.'
+- 'Repetir cualquier día, también uno antiguo cuando ya has procesado los siguientes, deja la
+  historia y las ventas exactamente igual.'
+- 'DuckDB solo admite un proceso escribiendo. Haz el backfill del 2026-12-01 al 2026-12-06 con
+  --max-active-runs 1.'
+criteria:
+- {type: services_healthy, services: [airflow-scheduler]}
+- {type: dag_no_import_errors}
+- type: dag_structure
+  dag_id: products_scd2
+  timetable: CronDataIntervalTimetable
+  catchup: false
+  min_tasks: 2
+  retries_at_least: 2
+- type: backfill_done
+  dag_id: products_scd2
+  start: '2026-12-01'
+  end: '2026-12-06'
+- type: duckdb_assert
+  title: product_history tiene las columnas y los tipos pedidos
+  database: /opt/airflow/data/warehouse/scd2.duckdb
+  query: |
+    select string_agg(column_name || ' ' || data_type, ', ' order by column_name)
+    from information_schema.columns where table_name = 'product_history'
+      and column_name in ('unit_price', 'vat_rate', 'valid_from', 'valid_to', 'is_current')
+  expect: is_current BOOLEAN, unit_price DECIMAL(10,2), valid_from DATE, valid_to DATE, vat_rate DECIMAL(4,2)
+- type: duckdb_assert
+  title: las versiones de un producto no se solapan
+  database: /opt/airflow/data/warehouse/scd2.duckdb
+  query: |
+    select count(*) from product_history a join product_history b
+      on a.product_id = b.product_id and a.valid_from < b.valid_from
+      and (a.valid_to is null or a.valid_to > b.valid_from)
+  expect: '0'
+  explain: hay versiones de un mismo producto con periodos solapados. valid_to de una versión tiene
+    que ser menor o igual que el valid_from de la siguiente
+- type: command_output
+  title: la historia de productos es correcta
+  service: airflow-scheduler
+  command: python /opt/airflow/data/.dagslab/history.py
+  input: {checks/history.py: data/.dagslab/history.py}
+  expect: {data/.dagslab/product_history.csv: expected/product_history.csv}
+- type: file_equals
+  title: las ventas del 1 de diciembre usan el precio de ese día
+  path: data/output/sql-scd2/sales/2026-12-01.csv
+  expected: expected/sales/2026-12-01.csv
+- type: file_equals
+  title: las ventas del 2 de diciembre usan el precio de ese día
+  path: data/output/sql-scd2/sales/2026-12-02.csv
+  expected: expected/sales/2026-12-02.csv
+- type: file_equals
+  title: las ventas del 3 de diciembre usan el precio de ese día
+  path: data/output/sql-scd2/sales/2026-12-03.csv
+  expected: expected/sales/2026-12-03.csv
+- type: file_equals
+  title: las ventas del 4 de diciembre usan el precio de ese día
+  path: data/output/sql-scd2/sales/2026-12-04.csv
+  expected: expected/sales/2026-12-04.csv
+- type: file_equals
+  title: las ventas del 5 de diciembre usan el precio de ese día
+  path: data/output/sql-scd2/sales/2026-12-05.csv
+  expected: expected/sales/2026-12-05.csv
+- type: file_equals
+  title: las ventas del 6 de diciembre usan el precio de ese día
+  path: data/output/sql-scd2/sales/2026-12-06.csv
+  expected: expected/sales/2026-12-06.csv
+- type: command_output
+  pause: products_scd2
+  title: correcto en otros días, y al repetir uno antiguo
+  service: airflow-scheduler
+  command: bash /opt/airflow/data/.dagslab/scenario.sh 2026-11-11 2026-11-12 2026-11-13 2026-11-14 2026-11-15 2026-11-16 2026-11-13
+  input:
+    checks/scenario.sh: data/.dagslab/scenario.sh
+    checks/history.py: data/.dagslab/history.py
+    variants/products/2026-11-10.csv: data/input/sql-scd2/products/2026-11-10.csv
+    variants/ticket_lines/2026-11-10.csv: data/input/sql-scd2/ticket_lines/2026-11-10.csv
+    variants/products/2026-11-11.csv: data/input/sql-scd2/products/2026-11-11.csv
+    variants/ticket_lines/2026-11-11.csv: data/input/sql-scd2/ticket_lines/2026-11-11.csv
+    variants/products/2026-11-12.csv: data/input/sql-scd2/products/2026-11-12.csv
+    variants/ticket_lines/2026-11-12.csv: data/input/sql-scd2/ticket_lines/2026-11-12.csv
+    variants/products/2026-11-13.csv: data/input/sql-scd2/products/2026-11-13.csv
+    variants/ticket_lines/2026-11-13.csv: data/input/sql-scd2/ticket_lines/2026-11-13.csv
+    variants/products/2026-11-14.csv: data/input/sql-scd2/products/2026-11-14.csv
+    variants/ticket_lines/2026-11-14.csv: data/input/sql-scd2/ticket_lines/2026-11-14.csv
+    variants/products/2026-11-15.csv: data/input/sql-scd2/products/2026-11-15.csv
+    variants/ticket_lines/2026-11-15.csv: data/input/sql-scd2/ticket_lines/2026-11-15.csv
+  expect:
+    data/.dagslab/product_history.csv: expected/variant/product_history.csv
+    data/output/sql-scd2/sales/2026-11-10.csv: expected/variant/sales/2026-11-10.csv
+    data/output/sql-scd2/sales/2026-11-11.csv: expected/variant/sales/2026-11-11.csv
+    data/output/sql-scd2/sales/2026-11-12.csv: expected/variant/sales/2026-11-12.csv
+    data/output/sql-scd2/sales/2026-11-13.csv: expected/variant/sales/2026-11-13.csv
+    data/output/sql-scd2/sales/2026-11-14.csv: expected/variant/sales/2026-11-14.csv
+    data/output/sql-scd2/sales/2026-11-15.csv: expected/variant/sales/2026-11-15.csv
+hints:
+- Repetir un día antiguo es lo difícil. Si cada run modifica la historia a partir de lo que hay en la
+  tabla, piensa qué encuentra al volver atrás. ¿Qué tendrías que guardar para poder reconstruirla
+  siempre desde cero?
+- 'Herramientas: borrar e insertar la foto del día en una tabla propia, `lag` y `lead` sobre los días con foto, `is
+  distinct from` para comparar también los nulos, una suma acumulada de cambios para numerar versiones, y
+  `begin` / `commit` para que nadie vea la tabla a medias. El join con las ventas compara la fecha con [valid_from,
+  valid_to).'
+- |
+  Esqueleto:
+    @task
+    def update_history(data_interval_start=None) -> str:
+        # 1. product_snapshots: delete + insert de la foto del día
+        # 2. product_history: se reconstruye desde product_snapshots
+    @task
+    def price_sales(day: str) -> str: ...   # líneas del día join historia -> CSV
+  y para la historia, en CTEs:
+    compared as (... cada foto junto a la anterior, ¿empieza versión? ...),
+    numbered as (... número de versión de cada producto ...)
+    select product_id, ..., min(snapshot_date), <fin> from numbered group by product_id, version
+reading:
+- title: 'Kimball: dimensión de tipo 2'
+  url: https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/type-2/
+- title: 'DuckDB: concurrencia'
+  url: https://duckdb.org/docs/stable/connect/concurrency
+- title: 'DuckDB: funciones de ventana'
+  url: https://duckdb.org/docs/stable/sql/functions/window_functions
+- title: 'Delta Lake: SCD tipo 2 con MERGE'
+  url: https://docs.delta.io/latest/delta-update.html
+expected: |
+  product_history, por ejemplo para un producto que cambia de precio el día 4:
+    product_id  unit_price  valid_from  valid_to    is_current
+    P001        1.50        2026-12-01  2026-12-04  false
+    P001        1.70        2026-12-04  null        true

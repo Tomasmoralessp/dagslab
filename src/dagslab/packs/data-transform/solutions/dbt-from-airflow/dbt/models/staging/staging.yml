@@ -1,0 +1,22 @@
+sources:
+  - name: raw
+    schema: raw
+    tables:
+      - name: tickets
+      - name: ticket_lines
+
+models:
+  - name: stg_tickets
+    columns:
+      - name: ticket_id
+        data_tests: [unique, not_null]
+  - name: stg_ticket_lines
+    columns:
+      - name: line_id
+        data_tests: [unique, not_null]
+      - name: ticket_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_tickets')
+                field: ticket_id

@@ -1,0 +1,5 @@
+# What the point of sale promises to deliver. Extra columns are fine, missing ones are not.
+required_columns:
+  tickets: [ticket_id, location_id, business_date, status, total]
+  ticket_lines: [line_id, ticket_id, product_id, quantity, line_total]
+max_quarantined: 0.10

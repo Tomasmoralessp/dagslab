@@ -1,0 +1,144 @@
+schema_version: 1
+id: dbt-from-airflow
+title: 'dbt orquestado por Airflow: una tarea por modelo con Cosmos'
+level: 3
+track: dbt
+guidance: semi
+minutes: 150
+workspace: lab
+lesson: dbt
+goal: |
+  Lleva dbt a tu stack de Airflow. El DAG `billing_dbt` carga cada día los tickets en el
+  warehouse Postgres y los transforma con dbt. Cosmos convierte el proyecto en tareas, así
+  que en la UI ves qué modelo o qué test ha fallado y puedes repetir solo ese.
+rules:
+- 'Tu lab necesita el servicio `warehouse` (postgres:16, usuario y base `warehouse`, healthcheck) y la conexión `warehouse`, con
+  WAREHOUSE_PASSWORD y AIRFLOW_CONN_WAREHOUSE en .env. Si hiciste postgres-warehouse, ya los tienes.'
+- 'dbt no cabe en el mismo entorno de Python que Airflow. Tu Dockerfile crea un venv en /opt/airflow/dbt_venv e instala ahí
+  dbt-core==1.12.8 y dbt-postgres==1.11.0. astronomer-cosmos==1.16.1 va en requirements.txt, con el resto.'
+- 'El proyecto de dbt vive en dbt/, montado en /opt/airflow/dbt en todos los servicios de Airflow. Su profiles.yml apunta
+  al warehouse, esquema `analytics`, y lee la contraseña con env_var().'
+- 'Entrada: data/input/dbt-from-airflow/YYYY-MM-DD/ con tickets.csv y ticket_lines.csv. Una tarea los carga en raw.tickets(ticket_id,
+  location_id, business_date, status, total) y raw.ticket_lines(line_id, ticket_id, business_date, product_id, quantity,
+  line_total). Reemplaza el día en una sola transacción. En raw no pongas claves primarias: los datos se cargan como vienen
+  y los juzga dbt. Si no hay carpeta de ese día, el run se salta.'
+- 'Modelos: stg_tickets y stg_ticket_lines (vistas), location_sales(business_date, location_id, tickets, revenue) y product_sales(business_date,
+  product_id, quantity, revenue) (tablas). Los dos marts cuentan solo tickets `paid`. Los importes, numeric con 2 decimales.'
+- 'Cada modelo lleva al menos un test. ticket_id de stg_tickets es unique y not_null, line_id de stg_ticket_lines también, y
+  su ticket_id existe en stg_tickets (relationships).'
+- 'Los modelos entran en el DAG con un DbtTaskGroup de group_id `dbt`: una tarea por modelo y sus tests justo detrás. Un test
+  que falla en staging impide que se construyan los marts que dependen de él.'
+- 'Diario por intervalos (CronDataIntervalTimetable en UTC), start_date 2026-11-01, catchup=False, max_active_runs=1. El día es
+  data_interval_start, no `ds`. Un retry con retry_delay de 10 segundos: un test que falla va a volver a fallar.'
+- 'Haz el backfill del 2026-12-01 al 2026-12-03 con --max-active-runs 1.'
+criteria:
+- {type: compose_valid}
+- {type: compose_healthchecks, services: [warehouse]}
+- {type: env_keys, keys: [WAREHOUSE_PASSWORD, AIRFLOW_CONN_WAREHOUSE]}
+- type: compose_volume
+  target: /opt/airflow/dbt
+  services: [airflow-scheduler, airflow-dag-processor]
+- type: file_matches
+  path: dbt/profiles.yml
+  pattern: 'password\s*:.*env_var\('
+  title: profiles.yml lee la contraseña del entorno
+  explain: 'la contraseña no se escribe en profiles.yml: léela con env_var(''WAREHOUSE_PASSWORD'')'
+- {type: requirements_pinned}
+- {type: services_healthy, services: [warehouse, airflow-scheduler, airflow-dag-processor]}
+- {type: command_ok, service: airflow-scheduler, command: '/opt/airflow/dbt_venv/bin/dbt --version',
+   title: dbt está instalado en su propio venv}
+- {type: command_ok, service: airflow-scheduler, command: 'pip check',
+   title: el entorno de Airflow no tiene dependencias rotas}
+- {type: dag_no_import_errors}
+- type: dag_structure
+  dag_id: billing_dbt
+  title: una tarea por modelo, con sus tests antes de los modelos que dependen de él
+  timetable: CronDataIntervalTimetable
+  catchup: false
+  retries_at_least: 1
+  edges:
+  - [dbt.stg_tickets.run, dbt.stg_tickets.test]
+  - [dbt.stg_ticket_lines.run, dbt.stg_ticket_lines.test]
+  - [dbt.stg_tickets.test, dbt.location_sales.run]
+  - [dbt.stg_tickets.test, dbt.product_sales.run]
+  - [dbt.stg_ticket_lines.test, dbt.product_sales.run]
+  - [dbt.location_sales.run, dbt.location_sales.test]
+  - [dbt.product_sales.run, dbt.product_sales.test]
+- type: backfill_done
+  dag_id: billing_dbt
+  start: '2026-12-01'
+  end: '2026-12-03'
+- type: command_output
+  title: los marts de los tres días son correctos
+  service: airflow-scheduler
+  command: python /opt/airflow/data/.dagslab/marts.py dump 2026-12-01 2026-12-03
+  input: {checks/marts.py: data/.dagslab/marts.py}
+  expect: &marts
+    data/.dagslab/location_sales.csv: expected/location_sales.csv
+    data/.dagslab/product_sales.csv: expected/product_sales.csv
+- type: command_output
+  pause: billing_dbt
+  title: correcto en otros días, y al repetir uno pasado
+  service: airflow-scheduler
+  timeout: 1200
+  command: >-
+    bash /opt/airflow/data/.dagslab/scenario.sh success "2026-11-14 2026-11-15" "2026-11-14 2026-11-15"
+    2026-11-15 2026-11-16 2026-11-15
+  input:
+    checks/scenario.sh: data/.dagslab/scenario.sh
+    checks/marts.py: data/.dagslab/marts.py
+    variants/2026-11-14/tickets.csv: data/input/dbt-from-airflow/2026-11-14/tickets.csv
+    variants/2026-11-14/ticket_lines.csv: data/input/dbt-from-airflow/2026-11-14/ticket_lines.csv
+    variants/2026-11-15/tickets.csv: data/input/dbt-from-airflow/2026-11-15/tickets.csv
+    variants/2026-11-15/ticket_lines.csv: data/input/dbt-from-airflow/2026-11-15/ticket_lines.csv
+  expect:
+    data/.dagslab/location_sales.csv: expected/variant/location_sales.csv
+    data/.dagslab/product_sales.csv: expected/variant/product_sales.csv
+- type: command_output
+  pause: billing_dbt
+  title: con un ticket repetido el run falla y los marts no cambian
+  service: airflow-scheduler
+  timeout: 1200
+  command: >-
+    bash /opt/airflow/data/.dagslab/scenario.sh failed "2026-12-04 2026-12-04" "2026-12-01 2026-12-04" 2026-12-05
+  input:
+    checks/scenario.sh: data/.dagslab/scenario.sh
+    checks/marts.py: data/.dagslab/marts.py
+    variants/2026-12-04/tickets.csv: data/input/dbt-from-airflow/2026-12-04/tickets.csv
+    variants/2026-12-04/ticket_lines.csv: data/input/dbt-from-airflow/2026-12-04/ticket_lines.csv
+  expect: *marts
+hints:
+- 'Ve por capas. Primero la imagen: dbt responde en su venv. Después el proyecto a mano, dentro del contenedor, con
+  `/opt/airflow/dbt_venv/bin/dbt build` en /opt/airflow/dbt y algo ya cargado en raw. Y solo entonces, el DAG.'
+- 'Herramientas: `python -m venv` en el Dockerfile, y de cosmos `DbtTaskGroup`, `ProjectConfig`, `ProfileConfig(profiles_yml_filepath=...)`,
+  `ExecutionConfig(dbt_executable_path=...)` y `RenderConfig(...)`, que también necesita la ruta de dbt. Con dbt en otro venv, los dos
+  usan `InvocationMode.SUBPROCESS`. Un test relationships depende de dos modelos: mira `should_detach_multiple_parents_tests`.'
+- |
+  Esqueleto:
+    create_raw = SQLExecuteQueryOperator(...)
+    @task
+    def load_day(data_interval_start=None): ...      # delete + insert del día
+    models = DbtTaskGroup(
+        group_id="dbt",
+        project_config=ProjectConfig(...),
+        profile_config=ProfileConfig(profile_name=..., target_name=..., profiles_yml_filepath=...),
+        execution_config=ExecutionConfig(...),
+        render_config=RenderConfig(...),
+    )
+    create_raw >> load_day() >> models
+reading:
+- title: 'Cosmos: modo de ejecución local'
+  url: https://astronomer.github.io/astronomer-cosmos/guides/run_dbt/airflow-worker/local-execution-mode.html
+- title: 'Cosmos: cuándo se ejecutan los tests'
+  url: https://astronomer.github.io/astronomer-cosmos/guides/translate_dbt_to_airflow/testing-behavior.html
+- title: 'Cosmos: usar tu profiles.yml'
+  url: https://astronomer.github.io/astronomer-cosmos/guides/connect_database/use-your-profiles-yml.html
+- title: 'dbt: perfil de Postgres'
+  url: https://docs.getdbt.com/docs/local/connect-data-platform/postgres-setup
+expected: |
+  En la UI, billing_dbt tiene create_raw, load_day y el grupo dbt, con run y test por modelo.
+  docker compose exec warehouse psql -U warehouse -c 'select * from analytics.location_sales'
+    business_date | location_id | tickets | revenue
+    2026-12-01    | L01         |       7 |  325.50
+    2026-12-01    | L02         |      10 |  534.60
+    ...

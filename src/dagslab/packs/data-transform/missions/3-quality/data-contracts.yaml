@@ -1,0 +1,181 @@
+schema_version: 1
+id: data-contracts
+title: 'Contratos de datos: escribir, auditar y luego publicar'
+level: 4
+track: quality
+guidance: semi
+minutes: 150
+workspace: lab
+lesson: data-quality
+builds_on: [dbt-from-airflow]
+goal: |
+  Finanzas mira `published.daily_sales` cada mañana. La semana pasada el TPV cambió el nombre de
+  una columna y nadie se enteró hasta que el informe salió vacío. Escribe el DAG
+  `billing_publish`, con una barrera entre los ficheros y lo publicado: lo que rompe el contrato no
+  pasa, y mientras tanto sigue visible lo último que estaba bien.
+rules:
+- 'Reutiliza el stack de dbt-from-airflow: warehouse, venv de dbt y carpeta dbt/ montada. El proyecto de dbt de esta misión
+  es otro y vive en dbt/publish/, con su propio dbt_project.yml y su profiles.yml, para no mezclarse con billing_dbt.'
+- 'Entrada en data/input/data-contracts/: products.csv (el catálogo) y una carpeta YYYY-MM-DD/ por día con tickets.csv y ticket_lines.csv.
+  Si no hay carpeta de ese día, el run se salta. El esquema `raw` ya es de billing_dbt: carga en otro, por ejemplo `billing_raw`.'
+- 'Contrato de estructura. tickets.csv trae como mínimo ticket_id, location_id, business_date, status y total. ticket_lines.csv trae
+  line_id, ticket_id, product_id, quantity y line_total. Si falta una columna, el run falla sin cargar nada. Si hay columnas de más,
+  sigue: añadir no rompe a nadie.'
+- 'Contrato de filas. Una línea con line_total negativo o quantity menor o igual que 0 va a cuarentena con reason `negative_amount`. Si su
+  product_id no está en el catálogo, con `unknown_product`. Si cumple las dos, `negative_amount`.'
+- 'La cuarentena es quarantine.ticket_lines(line_id, ticket_id, business_date, product_id, quantity, line_total, reason), con business_date igual al
+  día de la carpeta. Repetir un día reemplaza su cuarentena, no la duplica.'
+- 'Si más del 10 % de las líneas del día va a cuarentena, el problema es el fichero entero. El run falla, la cuarentena queda guardada
+  para investigar y ese día no aparece en lo publicado, tampoco cuando se publique el día siguiente.'
+- 'El resto pasa por dbt: el modelo dbt/publish/models/daily_sales.sql, con contrato activado (contract enforced), y tests. Un ticket_id repetido
+  tiene que hacer fallar el run.'
+- 'daily_sales: business_date (date), location_id (text), tickets (integer), units (integer) y revenue (numeric(12,2)). Una fila por día y
+  local, solo con tickets `paid` y líneas válidas: tickets distintos, suma de quantity y suma de line_total.'
+- 'dbt no escribe en `published`. Construye y prueba en el esquema `audit`, y una última tarea copia el resultado a published.daily_sales
+  en una sola transacción. Si algo falla antes, published.daily_sales no cambia ni una fila.'
+- 'Cuando llega el fichero corregido, repetir el día lo publica bien.'
+- 'Diario por intervalos (CronDataIntervalTimetable en UTC), start_date 2026-11-01, catchup=False, max_active_runs=1, al menos 4 tareas y retry_delay de 10 segundos como mucho.
+  El día es data_interval_start, no `ds`. Haz el backfill del 2026-12-01 al 2026-12-03 con --max-active-runs 1.'
+criteria:
+- {type: compose_valid}
+- {type: services_healthy, services: [warehouse, airflow-scheduler, airflow-dag-processor]}
+- {type: dag_no_import_errors}
+- type: dag_structure
+  dag_id: billing_publish
+  timetable: CronDataIntervalTimetable
+  catchup: false
+  min_tasks: 4
+- type: command_ok
+  title: el proyecto dbt/publish se lee sin errores
+  service: airflow-scheduler
+  command: cd /opt/airflow/dbt/publish && /opt/airflow/dbt_venv/bin/dbt parse
+- type: dbt_model
+  title: daily_sales tiene su contrato activado
+  model: daily_sales
+  project: dbt/publish
+  contract: true
+- type: backfill_done
+  dag_id: billing_publish
+  start: '2026-12-01'
+  end: '2026-12-03'
+- type: command_output
+  title: lo publicado y la cuarentena de los tres días son correctos
+  service: airflow-scheduler
+  command: python /opt/airflow/data/.dagslab/play.py dump 2026-12-01 2026-12-03
+  input: {checks/play.py: data/.dagslab/play.py}
+  expect:
+    data/.dagslab/daily_sales.csv: expected/daily_sales.csv
+    data/.dagslab/quarantine.csv: expected/quarantine.csv
+- type: sql_assert
+  title: dbt construye daily_sales en el esquema audit
+  service: warehouse
+  user: warehouse
+  db: warehouse
+  query: select to_regclass('audit.daily_sales') is not null
+  explain: 'no existe audit.daily_sales. dbt construye y prueba en el esquema `audit` (mira schema en dbt/publish/profiles.yml), y otra
+    tarea copia el resultado a published'
+- type: tests_catch
+  title: el contrato de dbt rechaza un revenue que ya no es numérico
+  label: un revenue de tipo texto
+  command: cd /opt/airflow/dbt/publish && /opt/airflow/dbt_venv/bin/dbt run --select daily_sales
+  swap: {broken/daily_sales.sql: dbt/publish/models/daily_sales.sql}
+- type: command_output
+  pause: billing_publish
+  title: una columna renombrada para la publicación, y una columna nueva no
+  service: airflow-scheduler
+  timeout: 1200
+  command: python /opt/airflow/data/.dagslab/play.py renamed:2026-11-20:failed extra:2026-11-20:success
+  input:
+    checks/play.py: data/.dagslab/play.py
+    variants/renamed/tickets.csv: data/.dagslab/cases/renamed/tickets.csv
+    variants/renamed/ticket_lines.csv: data/.dagslab/cases/renamed/ticket_lines.csv
+    variants/extra/tickets.csv: data/.dagslab/cases/extra/tickets.csv
+    variants/extra/ticket_lines.csv: data/.dagslab/cases/extra/ticket_lines.csv
+  expect:
+    data/.dagslab/daily_sales.csv: expected/schema/daily_sales.csv
+    data/.dagslab/quarantine.csv: expected/schema/quarantine.csv
+- type: command_output
+  pause: billing_publish
+  title: las líneas malas van a cuarentena, también al repetir el día
+  service: airflow-scheduler
+  timeout: 1200
+  command: python /opt/airflow/data/.dagslab/play.py few_bad:2026-11-21:success few_bad:2026-11-21:success
+  input:
+    checks/play.py: data/.dagslab/play.py
+    variants/few_bad/tickets.csv: data/.dagslab/cases/few_bad/tickets.csv
+    variants/few_bad/ticket_lines.csv: data/.dagslab/cases/few_bad/ticket_lines.csv
+  expect:
+    data/.dagslab/daily_sales.csv: expected/few/daily_sales.csv
+    data/.dagslab/quarantine.csv: expected/few/quarantine.csv
+- type: command_output
+  pause: billing_publish
+  title: un día rechazado deja guardada su cuarentena
+  service: airflow-scheduler
+  timeout: 1200
+  command: python /opt/airflow/data/.dagslab/play.py many_bad:2026-11-22:failed
+  input:
+    checks/play.py: data/.dagslab/play.py
+    variants/many_bad/tickets.csv: data/.dagslab/cases/many_bad/tickets.csv
+    variants/many_bad/ticket_lines.csv: data/.dagslab/cases/many_bad/ticket_lines.csv
+  expect:
+    data/.dagslab/quarantine.csv: expected/rejected/quarantine.csv
+- type: command_output
+  pause: billing_publish
+  title: con demasiadas líneas malas el día no se publica hasta que llega corregido
+  service: airflow-scheduler
+  timeout: 1200
+  command: python /opt/airflow/data/.dagslab/play.py many_bad:2026-11-22:failed next_day:2026-11-23:success many_bad:2026-11-22:failed many_fixed:2026-11-22:success
+  input:
+    checks/play.py: data/.dagslab/play.py
+    variants/many_bad/tickets.csv: data/.dagslab/cases/many_bad/tickets.csv
+    variants/many_bad/ticket_lines.csv: data/.dagslab/cases/many_bad/ticket_lines.csv
+    variants/next_day/tickets.csv: data/.dagslab/cases/next_day/tickets.csv
+    variants/next_day/ticket_lines.csv: data/.dagslab/cases/next_day/ticket_lines.csv
+    variants/many_fixed/tickets.csv: data/.dagslab/cases/many_fixed/tickets.csv
+    variants/many_fixed/ticket_lines.csv: data/.dagslab/cases/many_fixed/ticket_lines.csv
+  expect:
+    data/.dagslab/daily_sales.csv: expected/many/daily_sales.csv
+    data/.dagslab/quarantine.csv: expected/many/quarantine.csv
+- type: command_output
+  pause: billing_publish
+  title: un ticket repetido no llega a published
+  service: airflow-scheduler
+  timeout: 1200
+  command: python /opt/airflow/data/.dagslab/play.py repeated:2026-11-24:failed repeated_fixed:2026-11-24:success
+  input:
+    checks/play.py: data/.dagslab/play.py
+    variants/repeated/tickets.csv: data/.dagslab/cases/repeated/tickets.csv
+    variants/repeated/ticket_lines.csv: data/.dagslab/cases/repeated/ticket_lines.csv
+    variants/repeated_fixed/tickets.csv: data/.dagslab/cases/repeated_fixed/tickets.csv
+    variants/repeated_fixed/ticket_lines.csv: data/.dagslab/cases/repeated_fixed/ticket_lines.csv
+  expect:
+    data/.dagslab/daily_sales.csv: expected/repeated/daily_sales.csv
+    data/.dagslab/quarantine.csv: expected/repeated/quarantine.csv
+hints:
+- 'Haz una lista de lo que puede ir mal y decide para cada caso dos cosas: quién lo puede ver (la cabecera, cada fila, los datos ya cargados)
+  y si para todo o solo aparta una fila. El orden de las tareas sale de ahí. Ten cuidado con lo que dejas cargado cuando un día se rechaza.'
+- 'Herramientas: `AirflowFailException` para fallar sin reintentos, `contract: {enforced: true}` con `data_type` en cada columna, `unique` y
+  `relationships` en staging, un BashOperator con `dbt build` (aquí basta: son tres modelos y no necesitas verlos por separado) y `delete` + `insert`
+  en una transacción para publicar.'
+- |
+  Esqueleto:
+    check_files >> quarantine >> load_raw >> dbt_build >> publish
+      check_files   cabeceras contra el contrato; no toca la base de datos
+      quarantine    aparta líneas con su motivo y decide si son demasiadas
+      load_raw      solo un día aceptado llega aquí
+      dbt_build     modelos y tests en el esquema audit
+      publish       audit.daily_sales -> published.daily_sales, en una transacción
+reading:
+- title: 'dbt: model contracts'
+  url: https://docs.getdbt.com/docs/mesh/govern/model-contracts
+- title: 'dbt: constraints'
+  url: https://docs.getdbt.com/reference/resource-properties/constraints
+- title: 'Airflow: excepciones para fallar o saltar'
+  url: https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/tasks.html
+expected: |
+  published.daily_sales solo cambia cuando un run acaba en success.
+  select * from quarantine.ticket_lines
+    line_id     business_date  product_id  quantity  line_total  reason
+    T000026-3   2026-12-02     P010              -1      -17.50  negative_amount
+    T000030-3   2026-12-02     P900               1        2.80  unknown_product
+  Los checks juegan varios días de noviembre: los verás después en tus tablas.

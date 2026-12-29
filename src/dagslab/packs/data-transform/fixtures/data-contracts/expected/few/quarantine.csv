@@ -1,0 +1,4 @@
+line_id,ticket_id,business_date,product_id,quantity,line_total,reason
+T210001-3,T210001,2026-11-21,P011,-1,-13.90,negative_amount
+T210004-1,T210004,2026-11-21,P900,1,17.50,unknown_product
+T210006-1,T210006,2026-11-21,P901,3,-52.50,negative_amount

@@ -10,6 +10,6 @@ restore() { rm -f "$db"; [ -f "$db.saved" ] && mv "$db.saved" "$db"; return 0; }
 trap restore EXIT
 for day in "$@"; do
   airflow dags test billing_star "$day" >/tmp/scenario.log 2>&1 \
-    || { echo "el run de $day falla:"; grep -E 'Error|Exception' /tmp/scenario.log | tail -8; exit 1; }
+    || { echo "el run de $day falla:"; grep -v '\[warning' /tmp/scenario.log | grep -E 'Error|Exception' | tail -8; exit 1; }
 done
 python .dagslab/dump.py

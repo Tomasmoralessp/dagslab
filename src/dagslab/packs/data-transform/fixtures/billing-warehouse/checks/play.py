@@ -78,7 +78,7 @@ def play(step):
                        capture_output=True, text=True)
     state = "success" if p.returncode == 0 else "failed"
     if state != want:
-        errors = re.findall(r".*(?:Error|Exception|FAIL).*", p.stdout + p.stderr)
+        errors = re.findall(r"^(?!.*\[warning).*(?:Error|Exception|FAIL).*", p.stdout + p.stderr, re.M)
         sys.exit(f"entrega del {day} ({case}): el run acaba en {state} y se esperaba {want}\n"
                  + "\n".join(errors[-8:] if state == "failed" else []))
     if want == "failed" and everything() != before:

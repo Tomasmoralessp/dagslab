@@ -10,7 +10,7 @@ for date in "$@"; do
   if airflow dags test billing_dbt "$date" >/tmp/scenario.log 2>&1; then state=success; else state=failed; fi
   if [ "$state" != "$want" ]; then
     echo "el run de $date acaba en $state y se esperaba $want"
-    [ "$state" = failed ] && grep -E 'Error|FAIL|Exception' /tmp/scenario.log | tail -8
+    [ "$state" = failed ] && grep -v '\[warning' /tmp/scenario.log | grep -E 'Error|FAIL|Exception' | tail -8
     exit 1
   fi
 done

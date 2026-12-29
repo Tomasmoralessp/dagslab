@@ -66,6 +66,14 @@ criteria:
   expect:
     data/.dagslab/daily_sales.csv: expected/daily_sales.csv
     data/.dagslab/quarantine.csv: expected/quarantine.csv
+- type: sql_assert
+  title: dbt construye daily_sales en el esquema audit
+  service: warehouse
+  user: warehouse
+  db: warehouse
+  query: select to_regclass('audit.daily_sales') is not null
+  explain: 'no existe audit.daily_sales. dbt construye y prueba en el esquema `audit` (mira schema en dbt/publish/profiles.yml), y otra
+    tarea copia el resultado a published'
 - type: tests_catch
   title: el contrato de dbt rechaza un revenue que ya no es numérico
   label: un revenue de tipo texto
@@ -97,6 +105,17 @@ criteria:
   expect:
     data/.dagslab/daily_sales.csv: expected/few/daily_sales.csv
     data/.dagslab/quarantine.csv: expected/few/quarantine.csv
+- type: command_output
+  title: un día rechazado deja guardada su cuarentena
+  service: airflow-scheduler
+  timeout: 1200
+  command: python /opt/airflow/data/.dagslab/play.py many_bad:2026-11-22:failed
+  input:
+    checks/play.py: data/.dagslab/play.py
+    variants/many_bad/tickets.csv: data/.dagslab/cases/many_bad/tickets.csv
+    variants/many_bad/ticket_lines.csv: data/.dagslab/cases/many_bad/ticket_lines.csv
+  expect:
+    data/.dagslab/quarantine.csv: expected/rejected/quarantine.csv
 - type: command_output
   title: con demasiadas líneas malas el día no se publica hasta que llega corregido
   service: airflow-scheduler
